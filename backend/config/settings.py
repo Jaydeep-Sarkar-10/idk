@@ -51,6 +51,7 @@ INSTALLED_APPS = [
 
     # Local
     'accounts',
+    'listings',
     'chat',
 ]
 

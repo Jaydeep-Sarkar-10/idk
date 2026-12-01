@@ -14,7 +14,13 @@ class Conversation(models.Model):
         on_delete=models.CASCADE,
         related_name='seller_conversations'
     )
-    listing_id = models.IntegerField(null=True, blank=True)
+    listing = models.ForeignKey(
+        'listings.Listing',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='conversations'
+    )
     listing_title = models.CharField(max_length=255, null=True, blank=True)
     listing_image = models.URLField(max_length=500, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -28,7 +34,7 @@ class Conversation(models.Model):
                 name='prevent_self_conversation'
             ),
             models.UniqueConstraint(
-                fields=['buyer', 'seller', 'listing_id'],
+                fields=['buyer', 'seller', 'listing'],
                 name='unique_buyer_seller_listing',
                 nulls_distinct=False
             )
@@ -36,13 +42,15 @@ class Conversation(models.Model):
         indexes = [
             models.Index(fields=['buyer', '-updated_at']),
             models.Index(fields=['seller', '-updated_at']),
-            models.Index(fields=['listing_id']),
+            models.Index(fields=['listing']),
         ]
 
     def clean(self):
         super().clean()
         if self.buyer_id and self.seller_id and self.buyer_id == self.seller_id:
             raise ValidationError("A user cannot start a conversation with themselves.")
+        if self.listing_id and self.seller_id and self.listing.seller_id != self.seller_id:
+            raise ValidationError("Conversation seller must be the owner of the associated listing.")
 
     def save(self, *args, **kwargs):
         self.clean()
@@ -63,7 +71,7 @@ class Conversation(models.Model):
         return None
 
     def __str__(self):
-        title = self.listing_title or "General"
+        title = self.listing.title if self.listing_id else (self.listing_title or "General")
         return f"Conv #{self.id}: {self.buyer.username} & {self.seller.username} ({title})"
 
 

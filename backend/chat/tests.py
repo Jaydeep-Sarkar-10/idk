@@ -1,16 +1,15 @@
-import json
-import time
+from decimal import Decimal
 from django.test import TestCase, TransactionTestCase
 from django.contrib.auth import get_user_model
 from django.core.signing import TimestampSigner
 from django.core.cache import cache
-from django.urls import reverse
 from rest_framework.test import APIClient
 from rest_framework import status
 from channels.testing import WebsocketCommunicator
 
 from config.asgi import application
 from chat.models import Conversation, Message
+from listings.models import Listing
 
 User = get_user_model()
 
@@ -36,89 +35,124 @@ class ChatRESTAPITests(TestCase):
             password='StrongPassword123!',
             mobile_number='9876543212'
         )
+        self.listing_u2 = Listing.objects.create(
+            seller=self.user2,
+            title='Calculus 9th Ed',
+            description='Used calculus book in good condition.',
+            category='Books & Study Materials',
+            listing_type='SELL',
+            price=Decimal('350.00')
+        )
+        self.listing_u1 = Listing.objects.create(
+            seller=self.user1,
+            title='Self Item',
+            description='Owned by user1.',
+            category='Miscellaneous',
+            listing_type='SELL',
+            price=Decimal('100.00')
+        )
 
     def test_unauthenticated_user_cannot_create_or_list_conversations(self):
-        # List
         res = self.client.get('/api/chat/conversations/')
         self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
 
-        # Create
         res = self.client.post('/api/chat/conversations/', {
             'other_user_id': self.user2.id
         })
         self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
 
-    def test_authenticated_user_can_create_and_list_conversations(self):
+    def test_authenticated_user_can_create_and_list_conversations_for_real_listing(self):
         self.client.force_authenticate(user=self.user1)
 
         payload = {
             'other_user_id': self.user2.id,
-            'listing_id': 101,
-            'listing_title': 'Calculus 9th Ed',
+            'listing_id': self.listing_u2.id,
             'listing_image': 'https://example.com/book.jpg'
         }
         res = self.client.post('/api/chat/conversations/', payload, format='json')
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
         data = res.json()
         self.assertEqual(data['other_user']['username'], 'student2')
-        self.assertEqual(data['listing_id'], 101)
+        self.assertEqual(data['listing_id'], self.listing_u2.id)
         self.assertEqual(data['listing_title'], 'Calculus 9th Ed')
 
-        # Verify listing
+        conv = Conversation.objects.get(id=data['id'])
+        self.assertEqual(conv.buyer_id, self.user1.id)
+        self.assertEqual(conv.seller_id, self.listing_u2.seller_id)
+
+        # Verify listing in inbox
         list_res = self.client.get('/api/chat/conversations/')
         self.assertEqual(list_res.status_code, status.HTTP_200_OK)
         list_data = list_res.json()
         self.assertEqual(len(list_data), 1)
         self.assertEqual(list_data[0]['other_user']['username'], 'student2')
 
+    def test_conversation_derives_seller_from_listing_and_rejects_mismatched_seller(self):
+        self.client.force_authenticate(user=self.user1)
+
+        # Attempting to spoof other_user_id as user3 for user2's listing fails
+        res_bad = self.client.post('/api/chat/conversations/', {
+            'other_user_id': self.user3.id,
+            'listing_id': self.listing_u2.id,
+        }, format='json')
+        self.assertEqual(res_bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Sending only listing_id automatically associates buyer=user1 and seller=listing.seller (user2)
+        res_ok = self.client.post('/api/chat/conversations/', {
+            'listing_id': self.listing_u2.id,
+        }, format='json')
+        self.assertEqual(res_ok.status_code, status.HTTP_201_CREATED)
+        conv = Conversation.objects.get(id=res_ok.json()['id'])
+        self.assertEqual(conv.buyer_id, self.user1.id)
+        self.assertEqual(conv.seller_id, self.user2.id)
+
     def test_user_cannot_start_conversation_with_themselves(self):
         self.client.force_authenticate(user=self.user1)
-        payload = {
+        # Generic self-conversation
+        res = self.client.post('/api/chat/conversations/', {
             'other_user_id': self.user1.id,
-            'listing_id': 105,
-            'listing_title': 'Self Item'
-        }
-        res = self.client.post('/api/chat/conversations/', payload, format='json')
+        }, format='json')
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('cannot start a conversation with yourself', str(res.json()))
 
+        # Self-conversation on own listing
+        res2 = self.client.post('/api/chat/conversations/', {
+            'listing_id': self.listing_u1.id,
+        }, format='json')
+        self.assertEqual(res2.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('cannot start a conversation with yourself', str(res2.json()))
+
     def test_duplicate_conversation_prevention(self):
+        listing_coat = Listing.objects.create(
+            seller=self.user2,
+            title='Chemistry Lab Coat',
+            description='White cotton lab coat.',
+            category='Lab & Engineering Equipment',
+            listing_type='SELL',
+            price=Decimal('250.00')
+        )
         self.client.force_authenticate(user=self.user1)
         payload = {
             'other_user_id': self.user2.id,
-            'listing_id': 200,
-            'listing_title': 'Chemistry Lab Coat'
+            'listing_id': listing_coat.id,
         }
-        # First request creates conversation
         res1 = self.client.post('/api/chat/conversations/', payload, format='json')
         self.assertEqual(res1.status_code, status.HTTP_201_CREATED)
         conv_id_1 = res1.json()['id']
 
-        # Second request from user1 for the same listing retrieves existing
         res2 = self.client.post('/api/chat/conversations/', payload, format='json')
         self.assertEqual(res2.status_code, status.HTTP_201_CREATED)
         self.assertEqual(res2.json()['id'], conv_id_1)
 
-        # Request from user2 with other_user_id = user1 for the same listing retrieves the same conversation
-        self.client.force_authenticate(user=self.user2)
-        payload_reversed = {
-            'other_user_id': self.user1.id,
-            'listing_id': 200,
-            'listing_title': 'Chemistry Lab Coat'
-        }
-        res3 = self.client.post('/api/chat/conversations/', payload_reversed, format='json')
-        self.assertEqual(res3.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(res3.json()['id'], conv_id_1)
-
-        # Database must only have 1 conversation
-        self.assertEqual(Conversation.objects.filter(listing_id=200).count(), 1)
+        # Database must only have 1 conversation for this buyer, seller, and listing
+        self.assertEqual(Conversation.objects.filter(listing=listing_coat).count(), 1)
 
     def test_user_cannot_access_another_users_conversation_detail(self):
         conv = Conversation.objects.create(
             buyer=self.user1,
             seller=self.user2,
-            listing_id=300,
-            listing_title='Guitar'
+            listing=self.listing_u2,
+            listing_title=self.listing_u2.title
         )
 
         # User3 is not a participant
@@ -135,8 +169,8 @@ class ChatRESTAPITests(TestCase):
         conv = Conversation.objects.create(
             buyer=self.user1,
             seller=self.user2,
-            listing_id=301,
-            listing_title='Desk Lamp'
+            listing=self.listing_u2,
+            listing_title=self.listing_u2.title
         )
         Message.objects.create(
             conversation=conv,
@@ -144,12 +178,10 @@ class ChatRESTAPITests(TestCase):
             content='Hi! Still available?'
         )
 
-        # User3 attempts to read messages
         self.client.force_authenticate(user=self.user3)
         res = self.client.get(f'/api/chat/conversations/{conv.id}/messages/')
         self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
 
-        # User2 can read messages
         self.client.force_authenticate(user=self.user2)
         res2 = self.client.get(f'/api/chat/conversations/{conv.id}/messages/')
         self.assertEqual(res2.status_code, status.HTTP_200_OK)
@@ -173,7 +205,6 @@ class ChatRESTAPITests(TestCase):
         nonce = payload['nonce']
         cache_key = f"ws_ticket_{nonce}"
 
-        # Nonce should exist in cache
         self.assertEqual(cache.get(cache_key), self.user1.id)
 
 
@@ -197,15 +228,22 @@ class ChatWebSocketTests(TransactionTestCase):
             password='StrongPassword123!',
             mobile_number='9876543222'
         )
+        self.listing = Listing.objects.create(
+            seller=self.user2,
+            title='Scientific Calculator',
+            description='Casio fx-991EX',
+            category='Electronics & Gadgets',
+            listing_type='SELL',
+            price=Decimal('850.00')
+        )
         self.conv = Conversation.objects.create(
             buyer=self.user1,
             seller=self.user2,
-            listing_id=500,
-            listing_title='Scientific Calculator'
+            listing=self.listing,
+            listing_title=self.listing.title
         )
 
     def _get_ticket_for_user(self, user):
-        from rest_framework_simplejwt.tokens import RefreshToken
         client = APIClient()
         client.force_authenticate(user=user)
         res = client.post('/api/chat/ws-ticket/')
@@ -226,13 +264,11 @@ class ChatWebSocketTests(TransactionTestCase):
 
     async def test_ticket_single_use_prevention(self):
         ticket = self._get_ticket_for_user(self.user1)
-        # First use connects successfully
         communicator1 = WebsocketCommunicator(application, f"/ws/chat/{self.conv.id}/?ticket={ticket}")
         connected1, _ = await communicator1.connect()
         self.assertTrue(connected1)
         await communicator1.disconnect()
 
-        # Reusing the exact same ticket must fail because nonce was consumed
         communicator2 = WebsocketCommunicator(application, f"/ws/chat/{self.conv.id}/?ticket={ticket}")
         connected2, close_code2 = await communicator2.connect()
         self.assertFalse(connected2)
@@ -250,17 +286,14 @@ class ChatWebSocketTests(TransactionTestCase):
         self.assertTrue(connected1)
         self.assertTrue(connected2)
 
-        # User 1 sends message
         msg_text = "Hello! Is the Casio calculator still available?"
         await comm1.send_json_to({'content': msg_text})
 
-        # User 2 receives message
         response = await comm2.receive_json_from()
         self.assertEqual(response['type'], 'chat_message')
         self.assertEqual(response['message']['content'], msg_text)
         self.assertEqual(response['message']['sender_username'], 'ws_student1')
 
-        # User 1 also receives the broadcast
         response1 = await comm1.receive_json_from()
         self.assertEqual(response1['type'], 'chat_message')
         self.assertEqual(response1['message']['content'], msg_text)
@@ -268,7 +301,6 @@ class ChatWebSocketTests(TransactionTestCase):
         await comm1.disconnect()
         await comm2.disconnect()
 
-        # Verify permanent message persistence in database
         msg = await Message.objects.filter(conversation=self.conv).afirst()
         self.assertIsNotNone(msg)
         self.assertEqual(msg.content, msg_text)
@@ -280,13 +312,11 @@ class ChatWebSocketTests(TransactionTestCase):
         connected, _ = await comm.connect()
         self.assertTrue(connected)
 
-        # 1. Empty message
         await comm.send_json_to({'content': '   '})
         err_res = await comm.receive_json_from()
         self.assertEqual(err_res['type'], 'error')
         self.assertIn('empty', err_res['error'])
 
-        # 2. Exceeding 2000 characters
         long_text = 'A' * 2001
         await comm.send_json_to({'content': long_text})
         err_res2 = await comm.receive_json_from()

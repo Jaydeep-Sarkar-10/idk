@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.db.models import Q
+from listings.models import Listing
 from .models import Conversation, Message
 
 User = get_user_model()
@@ -35,6 +36,9 @@ class MessageSerializer(serializers.ModelSerializer):
 
 class ConversationListSerializer(serializers.ModelSerializer):
     other_user = serializers.SerializerMethodField()
+    listing_id = serializers.IntegerField(read_only=True, allow_null=True)
+    listing_title = serializers.SerializerMethodField()
+    listing_status = serializers.SerializerMethodField()
     latest_message = serializers.SerializerMethodField()
     unread_count = serializers.SerializerMethodField()
 
@@ -46,6 +50,7 @@ class ConversationListSerializer(serializers.ModelSerializer):
             'listing_id',
             'listing_title',
             'listing_image',
+            'listing_status',
             'latest_message',
             'unread_count',
             'created_at',
@@ -59,6 +64,16 @@ class ConversationListSerializer(serializers.ModelSerializer):
         other = obj.get_other_user(request.user)
         if other:
             return ChatUserSerializer(other).data
+        return None
+
+    def get_listing_title(self, obj):
+        if obj.listing_id and obj.listing:
+            return obj.listing.title
+        return obj.listing_title
+
+    def get_listing_status(self, obj):
+        if obj.listing_id and obj.listing:
+            return obj.listing.status
         return None
 
     def get_latest_message(self, obj):
@@ -75,43 +90,93 @@ class ConversationListSerializer(serializers.ModelSerializer):
 
 
 class CreateConversationSerializer(serializers.Serializer):
-    other_user_id = serializers.IntegerField(required=True)
+    other_user_id = serializers.IntegerField(required=False, allow_null=True, default=None)
     listing_id = serializers.IntegerField(required=False, allow_null=True, default=None)
     listing_title = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=255, default='')
     listing_image = serializers.URLField(required=False, allow_blank=True, allow_null=True, max_length=500, default='')
 
-    def validate_other_user_id(self, value):
+    def validate(self, attrs):
         request = self.context.get('request')
-        if request and request.user.id == value:
-            raise serializers.ValidationError("You cannot start a conversation with yourself.")
+        current_user = request.user
+        other_user_id = attrs.get('other_user_id')
+        listing_id = attrs.get('listing_id')
 
-        try:
-            other_user = User.objects.get(id=value, is_active=True)
-        except User.DoesNotExist:
-            raise serializers.ValidationError("The selected user does not exist or is inactive.")
+        if listing_id is not None:
+            try:
+                listing = Listing.objects.select_related('seller').get(id=listing_id)
+            except Listing.DoesNotExist:
+                raise serializers.ValidationError({'listing_id': 'The specified listing does not exist.'})
 
-        return value
+            if not listing.seller.is_active:
+                raise serializers.ValidationError({'listing_id': 'The seller of this listing is inactive.'})
+
+            if other_user_id is not None and other_user_id != listing.seller_id:
+                raise serializers.ValidationError({'other_user_id': 'other_user_id must match the listing seller.'})
+
+            if current_user.id == listing.seller_id:
+                raise serializers.ValidationError({'other_user_id': 'You cannot start a conversation with yourself.'})
+
+            attrs['_listing'] = listing
+            attrs['_other_user'] = listing.seller
+        else:
+            if other_user_id is None:
+                raise serializers.ValidationError({'other_user_id': 'other_user_id is required when listing_id is omitted.'})
+
+            if current_user.id == other_user_id:
+                raise serializers.ValidationError({'other_user_id': 'You cannot start a conversation with yourself.'})
+
+            try:
+                other_user = User.objects.get(id=other_user_id, is_active=True)
+            except User.DoesNotExist:
+                raise serializers.ValidationError({'other_user_id': 'The selected user does not exist or is inactive.'})
+
+            attrs['_listing'] = None
+            attrs['_other_user'] = other_user
+
+        return attrs
 
     def create(self, validated_data):
         request = self.context['request']
         current_user = request.user
-        other_user_id = validated_data['other_user_id']
-        other_user = User.objects.get(id=other_user_id)
-        listing_id = validated_data.get('listing_id')
-        listing_title = validated_data.get('listing_title') or ''
+        listing = validated_data['_listing']
+        other_user = validated_data['_other_user']
         listing_image = validated_data.get('listing_image') or ''
 
-        # Check if conversation already exists between these users for the specified listing
-        existing_query = (
-            (Q(buyer=current_user, seller=other_user) | Q(buyer=other_user, seller=current_user))
-        )
-        if listing_id is not None:
-            existing = Conversation.objects.filter(existing_query, listing_id=listing_id).first()
-        else:
-            existing = Conversation.objects.filter(existing_query, listing_id__isnull=True).first()
+        if listing is not None:
+            existing = Conversation.objects.filter(
+                buyer=current_user,
+                seller=listing.seller,
+                listing=listing
+            ).first()
 
+            if existing:
+                update_fields = []
+                if listing.title and existing.listing_title != listing.title:
+                    existing.listing_title = listing.title
+                    update_fields.append('listing_title')
+                if listing_image and not existing.listing_image:
+                    existing.listing_image = listing_image
+                    update_fields.append('listing_image')
+                if update_fields:
+                    existing.save(update_fields=update_fields)
+                return existing
+
+            return Conversation.objects.create(
+                buyer=current_user,
+                seller=listing.seller,
+                listing=listing,
+                listing_title=listing.title,
+                listing_image=listing_image
+            )
+
+        # Generic conversation without a listing
+        existing = Conversation.objects.filter(
+            Q(buyer=current_user, seller=other_user) | Q(buyer=other_user, seller=current_user),
+            listing__isnull=True
+        ).first()
+
+        listing_title = validated_data.get('listing_title') or ''
         if existing:
-            # If title or image was not set earlier, update them if newly provided
             update_fields = []
             if listing_title and not existing.listing_title:
                 existing.listing_title = listing_title
@@ -123,12 +188,10 @@ class CreateConversationSerializer(serializers.Serializer):
                 existing.save(update_fields=update_fields)
             return existing
 
-        # Create new conversation: the authenticated user initiating the conversation is the buyer
-        conversation = Conversation.objects.create(
+        return Conversation.objects.create(
             buyer=current_user,
             seller=other_user,
-            listing_id=listing_id,
+            listing=None,
             listing_title=listing_title,
             listing_image=listing_image
         )
-        return conversation
