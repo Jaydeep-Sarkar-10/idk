@@ -21,6 +21,13 @@ class Conversation(models.Model):
         blank=True,
         related_name='conversations'
     )
+    request = models.ForeignKey(
+        'campus_requests.Request',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='conversations'
+    )
     listing_title = models.CharField(max_length=255, null=True, blank=True)
     listing_image = models.URLField(max_length=500, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -33,24 +40,43 @@ class Conversation(models.Model):
                 condition=~models.Q(buyer=models.F('seller')),
                 name='prevent_self_conversation'
             ),
+            models.CheckConstraint(
+                condition=~(models.Q(listing__isnull=False) & models.Q(request__isnull=False)),
+                name='conversation_listing_xor_request'
+            ),
             models.UniqueConstraint(
                 fields=['buyer', 'seller', 'listing'],
+                condition=models.Q(listing__isnull=False),
                 name='unique_buyer_seller_listing',
-                nulls_distinct=False
-            )
+            ),
+            models.UniqueConstraint(
+                fields=['buyer', 'seller', 'request'],
+                condition=models.Q(request__isnull=False),
+                name='unique_buyer_seller_request',
+            ),
+            models.UniqueConstraint(
+                fields=['buyer', 'seller'],
+                condition=models.Q(listing__isnull=True, request__isnull=True),
+                name='unique_buyer_seller_generic',
+            ),
         ]
         indexes = [
             models.Index(fields=['buyer', '-updated_at']),
             models.Index(fields=['seller', '-updated_at']),
             models.Index(fields=['listing']),
+            models.Index(fields=['request']),
         ]
 
     def clean(self):
         super().clean()
         if self.buyer_id and self.seller_id and self.buyer_id == self.seller_id:
             raise ValidationError("A user cannot start a conversation with themselves.")
+        if self.listing_id and self.request_id:
+            raise ValidationError("A conversation cannot be associated with both a listing and a request.")
         if self.listing_id and self.seller_id and self.listing.seller_id != self.seller_id:
             raise ValidationError("Conversation seller must be the owner of the associated listing.")
+        if self.request_id and self.buyer_id and self.request.user_id != self.buyer_id:
+            raise ValidationError("Conversation buyer must be the owner of the associated request.")
 
     def save(self, *args, **kwargs):
         self.clean()
@@ -71,7 +97,12 @@ class Conversation(models.Model):
         return None
 
     def __str__(self):
-        title = self.listing.title if self.listing_id else (self.listing_title or "General")
+        if self.listing_id:
+            title = self.listing.title
+        elif self.request_id:
+            title = f"Request: {self.request.title}"
+        else:
+            title = self.listing_title or "General"
         return f"Conv #{self.id}: {self.buyer.username} & {self.seller.username} ({title})"
 
 

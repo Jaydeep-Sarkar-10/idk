@@ -356,7 +356,7 @@ export default function Chat() {
     if (!searchFilter.trim()) return true;
     const q = searchFilter.toLowerCase();
     const otherName = c.other_user?.username?.toLowerCase() || '';
-    const title = c.listing_title?.toLowerCase() || '';
+    const title = (c.listing_title || c.request_title || '').toLowerCase();
     return otherName.includes(q) || title.includes(q);
   });
 
@@ -446,10 +446,12 @@ export default function Chat() {
                         )}
                       </div>
 
-                      {conv.listing_title && (
-                        <div className="chat-thread-listing" title={conv.listing_title}>
+                      {(conv.listing_title || conv.request_title) && (
+                        <div className="chat-thread-listing" title={conv.listing_title || conv.request_title}>
                           <Tag size={11} />
-                          <span>{conv.listing_title}</span>
+                          <span>
+                            {conv.request_id ? `Request: ${conv.request_title}` : conv.listing_title}
+                          </span>
                         </div>
                       )}
 
@@ -505,8 +507,11 @@ export default function Chat() {
                   </div>
                 </div>
 
-                {activeConversation.listing_title && (
-                  <div className="chat-header-listing-chip" title={activeConversation.listing_title}>
+                {(activeConversation.listing_title || activeConversation.request_title) && (
+                  <div
+                    className="chat-header-listing-chip"
+                    title={activeConversation.listing_title || activeConversation.request_title}
+                  >
                     {activeConversation.listing_image ? (
                       <img
                         src={activeConversation.listing_image}
@@ -517,7 +522,9 @@ export default function Chat() {
                       <Tag size={14} color="var(--color-primary)" />
                     )}
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {activeConversation.listing_title}
+                      {activeConversation.request_id
+                        ? `Request: ${activeConversation.request_title}`
+                        : activeConversation.listing_title}
                     </span>
                   </div>
                 )}

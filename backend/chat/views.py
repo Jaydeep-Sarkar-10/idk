@@ -34,7 +34,7 @@ class ConversationListCreateView(generics.ListCreateAPIView):
         user = self.request.user
         return Conversation.objects.filter(
             Q(buyer=user) | Q(seller=user)
-        ).select_related('buyer', 'seller', 'listing').prefetch_related('messages').order_by('-updated_at')
+        ).select_related('buyer', 'seller', 'listing', 'request').prefetch_related('messages').order_by('-updated_at')
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data, context={'request': request})
@@ -54,7 +54,7 @@ class ConversationDetailView(generics.RetrieveAPIView):
         user = self.request.user
         pk = self.kwargs.get('pk')
         try:
-            conversation = Conversation.objects.select_related('buyer', 'seller', 'listing').get(pk=pk)
+            conversation = Conversation.objects.select_related('buyer', 'seller', 'listing', 'request').get(pk=pk)
         except Conversation.DoesNotExist:
             raise NotFound("Conversation not found.")
 

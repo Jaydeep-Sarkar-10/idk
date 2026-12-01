@@ -4,7 +4,7 @@ from .models import Conversation, Message
 
 @admin.register(Conversation)
 class ConversationAdmin(admin.ModelAdmin):
-    list_display = ('id', 'buyer', 'seller', 'listing_id', 'listing_title', 'updated_at', 'created_at')
+    list_display = ('id', 'buyer', 'seller', 'listing_id', 'request_id', 'listing_title', 'updated_at', 'created_at')
     list_filter = ('created_at', 'updated_at')
     search_fields = ('buyer__username', 'seller__username', 'listing_title')
     readonly_fields = ('created_at', 'updated_at')

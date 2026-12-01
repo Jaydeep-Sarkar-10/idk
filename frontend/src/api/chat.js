@@ -45,17 +45,19 @@ export const chatAPI = {
    * @param {Object} params
    * @param {number} params.other_user_id
    * @param {number} [params.listing_id]
+   * @param {number} [params.request_id]
    * @param {string} [params.listing_title]
    * @param {string} [params.listing_image]
    */
-  async createOrGetConversation({ other_user_id, listing_id, listing_title, listing_image }) {
+  async createOrGetConversation({ other_user_id, listing_id, request_id, listing_title, listing_image }) {
     const res = await fetch(`${API_BASE_URL}/api/chat/conversations/`, {
       method: 'POST',
       headers: getAuthHeaders(),
       credentials: 'include',
       body: JSON.stringify({
-        other_user_id,
+        other_user_id: other_user_id || null,
         listing_id: listing_id || null,
+        request_id: request_id || null,
         listing_title: listing_title || null,
         listing_image: listing_image || null
       })

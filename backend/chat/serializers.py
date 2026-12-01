@@ -2,6 +2,7 @@ from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.db.models import Q
 from listings.models import Listing
+from campus_requests.models import Request as CampusRequest
 from .models import Conversation, Message
 
 User = get_user_model()
@@ -39,6 +40,9 @@ class ConversationListSerializer(serializers.ModelSerializer):
     listing_id = serializers.IntegerField(read_only=True, allow_null=True)
     listing_title = serializers.SerializerMethodField()
     listing_status = serializers.SerializerMethodField()
+    request_id = serializers.IntegerField(read_only=True, allow_null=True)
+    request_title = serializers.SerializerMethodField()
+    request_status = serializers.SerializerMethodField()
     latest_message = serializers.SerializerMethodField()
     unread_count = serializers.SerializerMethodField()
 
@@ -51,6 +55,9 @@ class ConversationListSerializer(serializers.ModelSerializer):
             'listing_title',
             'listing_image',
             'listing_status',
+            'request_id',
+            'request_title',
+            'request_status',
             'latest_message',
             'unread_count',
             'created_at',
@@ -69,11 +76,23 @@ class ConversationListSerializer(serializers.ModelSerializer):
     def get_listing_title(self, obj):
         if obj.listing_id and obj.listing:
             return obj.listing.title
+        if obj.request_id:
+            return None
         return obj.listing_title
 
     def get_listing_status(self, obj):
         if obj.listing_id and obj.listing:
             return obj.listing.status
+        return None
+
+    def get_request_title(self, obj):
+        if obj.request_id and obj.request:
+            return obj.request.title
+        return None
+
+    def get_request_status(self, obj):
+        if obj.request_id and obj.request:
+            return obj.request.status
         return None
 
     def get_latest_message(self, obj):
@@ -92,6 +111,7 @@ class ConversationListSerializer(serializers.ModelSerializer):
 class CreateConversationSerializer(serializers.Serializer):
     other_user_id = serializers.IntegerField(required=False, allow_null=True, default=None)
     listing_id = serializers.IntegerField(required=False, allow_null=True, default=None)
+    request_id = serializers.IntegerField(required=False, allow_null=True, default=None)
     listing_title = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=255, default='')
     listing_image = serializers.URLField(required=False, allow_blank=True, allow_null=True, max_length=500, default='')
 
@@ -100,6 +120,12 @@ class CreateConversationSerializer(serializers.Serializer):
         current_user = request.user
         other_user_id = attrs.get('other_user_id')
         listing_id = attrs.get('listing_id')
+        request_id = attrs.get('request_id')
+
+        if listing_id is not None and request_id is not None:
+            raise serializers.ValidationError(
+                'A conversation cannot be associated with both a listing and a request simultaneously.'
+            )
 
         if listing_id is not None:
             try:
@@ -117,10 +143,31 @@ class CreateConversationSerializer(serializers.Serializer):
                 raise serializers.ValidationError({'other_user_id': 'You cannot start a conversation with yourself.'})
 
             attrs['_listing'] = listing
+            attrs['_request'] = None
             attrs['_other_user'] = listing.seller
+
+        elif request_id is not None:
+            try:
+                campus_req = CampusRequest.objects.select_related('user').get(id=request_id)
+            except CampusRequest.DoesNotExist:
+                raise serializers.ValidationError({'request_id': 'The specified request does not exist.'})
+
+            if not campus_req.user.is_active:
+                raise serializers.ValidationError({'request_id': 'The requester account is inactive.'})
+
+            if other_user_id is not None and other_user_id != campus_req.user_id:
+                raise serializers.ValidationError({'other_user_id': 'other_user_id must match the request owner.'})
+
+            if current_user.id == campus_req.user_id:
+                raise serializers.ValidationError({'other_user_id': 'You cannot start a conversation with yourself.'})
+
+            attrs['_listing'] = None
+            attrs['_request'] = campus_req
+            attrs['_other_user'] = campus_req.user
+
         else:
             if other_user_id is None:
-                raise serializers.ValidationError({'other_user_id': 'other_user_id is required when listing_id is omitted.'})
+                raise serializers.ValidationError({'other_user_id': 'other_user_id is required when listing_id and request_id are omitted.'})
 
             if current_user.id == other_user_id:
                 raise serializers.ValidationError({'other_user_id': 'You cannot start a conversation with yourself.'})
@@ -131,6 +178,7 @@ class CreateConversationSerializer(serializers.Serializer):
                 raise serializers.ValidationError({'other_user_id': 'The selected user does not exist or is inactive.'})
 
             attrs['_listing'] = None
+            attrs['_request'] = None
             attrs['_other_user'] = other_user
 
         return attrs
@@ -139,6 +187,7 @@ class CreateConversationSerializer(serializers.Serializer):
         request = self.context['request']
         current_user = request.user
         listing = validated_data['_listing']
+        campus_req = validated_data['_request']
         other_user = validated_data['_other_user']
         listing_image = validated_data.get('listing_image') or ''
 
@@ -165,14 +214,35 @@ class CreateConversationSerializer(serializers.Serializer):
                 buyer=current_user,
                 seller=listing.seller,
                 listing=listing,
+                request=None,
                 listing_title=listing.title,
                 listing_image=listing_image
             )
 
-        # Generic conversation without a listing
+        if campus_req is not None:
+            existing = Conversation.objects.filter(
+                buyer=campus_req.user,
+                seller=current_user,
+                request=campus_req
+            ).first()
+
+            if existing:
+                return existing
+
+            return Conversation.objects.create(
+                buyer=campus_req.user,
+                seller=current_user,
+                listing=None,
+                request=campus_req,
+                listing_title=campus_req.title,
+                listing_image=''
+            )
+
+        # Generic conversation without a listing or request
         existing = Conversation.objects.filter(
             Q(buyer=current_user, seller=other_user) | Q(buyer=other_user, seller=current_user),
-            listing__isnull=True
+            listing__isnull=True,
+            request__isnull=True
         ).first()
 
         listing_title = validated_data.get('listing_title') or ''
@@ -192,6 +262,7 @@ class CreateConversationSerializer(serializers.Serializer):
             buyer=current_user,
             seller=other_user,
             listing=None,
+            request=None,
             listing_title=listing_title,
             listing_image=listing_image
         )

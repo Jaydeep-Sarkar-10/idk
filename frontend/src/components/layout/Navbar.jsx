@@ -18,7 +18,7 @@ export const Navbar = () => {
           <div className="nav-links desktop-only">
             <Link to="/marketplace">Marketplace</Link>
             <Link to="/marketplace?cat=RENT">Rentals</Link>
-            <Link to="/requests">Requests</Link>
+            <Link to="/requests">Campus Requests</Link>
           </div>
         </div>
         <div className="nav-actions desktop-only">
