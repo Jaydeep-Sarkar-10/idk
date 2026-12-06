@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { chatAPI } from '../../api/chat';
+import { Button } from '../../components/common/Button';
 import {
   MessageSquare,
   SendHorizontal,
@@ -10,11 +11,10 @@ import {
   Plus,
   AlertCircle,
   Tag,
-  Clock,
   Check,
   CheckCheck,
   X,
-  RefreshCw
+  RefreshCw,
 } from 'lucide-react';
 import './Chat.css';
 
@@ -22,7 +22,6 @@ export default function Chat() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // State
   const [conversations, setConversations] = useState([]);
   const [loadingConversations, setLoadingConversations] = useState(true);
   const [errorConversations, setErrorConversations] = useState(null);
@@ -34,7 +33,7 @@ export default function Chat() {
 
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [wsStatus, setWsStatus] = useState('disconnected'); // 'connected' | 'connecting' | 'reconnecting' | 'disconnected'
+  const [wsStatus, setWsStatus] = useState('disconnected');
   const [searchFilter, setSearchFilter] = useState('');
 
   // Modal for initiating new conversation with student ID
@@ -43,18 +42,12 @@ export default function Chat() {
   const [newChatLoading, setNewChatLoading] = useState(false);
   const [newChatError, setNewChatError] = useState(null);
 
-  // Refs
   const wsRef = useRef(null);
   const reconnectTimeoutRef = useRef(null);
   const reconnectAttemptsRef = useRef(0);
   const messagesEndRef = useRef(null);
-  const activeConvRef = useRef(activeConversation);
+  const newChatDialogRef = useRef(null);
 
-  useEffect(() => {
-    activeConvRef.current = activeConversation;
-  }, [activeConversation]);
-
-  // Scroll to bottom when messages change
   const scrollToBottom = useCallback((smooth = true) => {
     if (messagesEndRef.current) {
       messagesEndRef.current.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto' });
@@ -65,48 +58,64 @@ export default function Chat() {
     scrollToBottom(false);
   }, [messages, scrollToBottom]);
 
-  // 1. Fetch conversations on load
-  const loadConversations = useCallback(async (selectConvId = null) => {
-    try {
-      setLoadingConversations(true);
-      setErrorConversations(null);
-      const data = await chatAPI.getConversations();
-      setConversations(data);
+  // Manage native <dialog> for New Chat modal
+  useEffect(() => {
+    const dialog = newChatDialogRef.current;
+    if (!dialog) return;
+    if (showNewChatModal && !dialog.open) {
+      dialog.showModal();
+    } else if (!showNewChatModal && dialog.open) {
+      dialog.close();
+    }
+  }, [showNewChatModal]);
 
-      // Check if a specific conversation ID was requested via URL query params
-      const targetId = selectConvId || searchParams.get('conv') || searchParams.get('conversationId');
-      if (targetId) {
-        const found = data.find((c) => c.id === parseInt(targetId, 10));
-        if (found) {
-          setActiveConversation(found);
-        } else {
-          // If conversation is newly created and not yet in list, fetch its detail
-          try {
-            const single = await chatAPI.getConversation(targetId);
-            setConversations((prev) => [single, ...prev.filter((c) => c.id !== single.id)]);
-            setActiveConversation(single);
-          } catch {
-            // Ignore if invalid ID
+  // 1. Fetch conversations on load
+  const loadConversations = useCallback(
+    async (selectConvId = null) => {
+      try {
+        setLoadingConversations(true);
+        setErrorConversations(null);
+        const data = await chatAPI.getConversations();
+        setConversations(data);
+
+        const targetId = selectConvId || searchParams.get('conv') || searchParams.get('conversationId');
+        if (targetId) {
+          const found = data.find((c) => c.id === parseInt(targetId, 10));
+          if (found) {
+            setActiveConversation(found);
+          } else {
+            try {
+              const single = await chatAPI.getConversation(targetId);
+              setConversations((prev) => [single, ...prev.filter((c) => c.id !== single.id)]);
+              setActiveConversation(single);
+            } catch {
+              // Ignore invalid conversation ID
+            }
           }
         }
+      } catch (err) {
+        console.error('Failed to load conversations:', err);
+        setErrorConversations(err.detail || err.error || 'Failed to load conversations.');
+      } finally {
+        setLoadingConversations(false);
       }
-    } catch (err) {
-      console.error('Failed to load conversations:', err);
-      setErrorConversations(err.detail || err.error || 'Failed to load conversations.');
-    } finally {
-      setLoadingConversations(false);
-    }
-  }, [searchParams]);
+    },
+    [searchParams]
+  );
 
   useEffect(() => {
-    loadConversations();
+    const timer = setTimeout(() => {
+      loadConversations();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [loadConversations]);
 
   // 2. Load messages when active conversation changes
+  const activeConvId = activeConversation?.id ?? null;
+
   useEffect(() => {
-    if (!activeConversation) {
-      setMessages([]);
-      return;
+    if (!activeConvId) {
+      return undefined;
     }
 
     let isMounted = true;
@@ -115,14 +124,12 @@ export default function Chat() {
       try {
         setLoadingMessages(true);
         setMessagesError(null);
-        const data = await chatAPI.getMessages(activeConversation.id);
+        const data = await chatAPI.getMessages(activeConvId);
         if (isMounted) {
           const list = data.results || (Array.isArray(data) ? data : []);
           setMessages(list);
-
-          // Reset unread count for active conversation in list
           setConversations((prev) =>
-            prev.map((c) => (c.id === activeConversation.id ? { ...c, unread_count: 0 } : c))
+            prev.map((c) => (c.id === activeConvId ? { ...c, unread_count: 0 } : c))
           );
         }
       } catch (err) {
@@ -140,23 +147,21 @@ export default function Chat() {
     return () => {
       isMounted = false;
     };
-  }, [activeConversation?.id]);
+  }, [activeConvId]);
 
   // 3. Manage WebSocket lifecycle for active conversation
   useEffect(() => {
-    if (!activeConversation) {
+    if (!activeConvId) {
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
       }
-      setWsStatus('disconnected');
-      return;
+      return undefined;
     }
 
     let isCancelled = false;
 
     const connectWebSocket = async () => {
-      // Clean up previous socket if any
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
@@ -165,11 +170,10 @@ export default function Chat() {
       setWsStatus(reconnectAttemptsRef.current === 0 ? 'connecting' : 'reconnecting');
 
       try {
-        // Request single-use cryptographic WebSocket ticket
         const ticketRes = await chatAPI.getWsTicket();
         if (isCancelled) return;
 
-        const wsUrl = chatAPI.getWsUrl(activeConversation.id, ticketRes.ticket);
+        const wsUrl = chatAPI.getWsUrl(activeConvId, ticketRes.ticket);
         const socket = new WebSocket(wsUrl);
         wsRef.current = socket;
 
@@ -189,20 +193,18 @@ export default function Chat() {
             if (data.type === 'chat_message' && data.message) {
               const newMsg = data.message;
 
-              // Deduplicate messages
               setMessages((prev) => {
                 if (prev.some((m) => m.id === newMsg.id)) return prev;
                 return [...prev, newMsg];
               });
 
-              // Update conversation snippet in sidebar
               setConversations((prev) =>
                 prev.map((c) => {
                   if (c.id === newMsg.conversation_id) {
                     return {
                       ...c,
                       latest_message: newMsg,
-                      updated_at: newMsg.created_at
+                      updated_at: newMsg.created_at,
                     };
                   }
                   return c;
@@ -224,7 +226,6 @@ export default function Chat() {
           if (isCancelled) return;
           setWsStatus('disconnected');
 
-          // Automatic exponential backoff reconnection if not a clean intentional close
           if (event.code !== 1000 && event.code !== 4001 && event.code !== 4003) {
             const attempts = reconnectAttemptsRef.current;
             const delay = Math.min(1000 * Math.pow(2, attempts), 10000);
@@ -255,9 +256,8 @@ export default function Chat() {
       }
       setWsStatus('disconnected');
     };
-  }, [activeConversation?.id]);
+  }, [activeConvId]);
 
-  // Send message handler
   const handleSendMessage = (e) => {
     if (e) e.preventDefault();
     if (!inputText.trim() || isSending || !activeConversation) return;
@@ -280,33 +280,37 @@ export default function Chat() {
     }
   };
 
-  // Handle Enter to send, Shift+Enter for newline
   const handleKeyDown = (e) => {
+    if (e.nativeEvent?.isComposing) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSendMessage();
     }
   };
 
-  // Select conversation
   const handleSelectConversation = (conv) => {
     setActiveConversation(conv);
     setSearchParams({ conv: conv.id });
   };
 
-  // Back to inbox for mobile
   const handleBackToInbox = () => {
     setActiveConversation(null);
+    setMessages([]);
+    setWsStatus('disconnected');
     setSearchParams({});
   };
 
-  // Handle starting a new conversation by student ID
+  const handleCloseNewChatModal = () => {
+    setShowNewChatModal(false);
+    setNewChatError(null);
+  };
+
   const handleCreateNewChat = async (e) => {
     e.preventDefault();
     if (!newChatUserId) return;
 
     const targetId = parseInt(newChatUserId, 10);
-    if (isNaN(targetId)) {
+    if (Number.isNaN(targetId)) {
       setNewChatError('Please enter a valid student user ID.');
       return;
     }
@@ -319,7 +323,7 @@ export default function Chat() {
       setNewChatLoading(true);
       setNewChatError(null);
       const conv = await chatAPI.createOrGetConversation({
-        other_user_id: targetId
+        other_user_id: targetId,
       });
       setShowNewChatModal(false);
       setNewChatUserId('');
@@ -334,7 +338,6 @@ export default function Chat() {
     }
   };
 
-  // Format timestamp helper
   const formatTime = (isoString) => {
     if (!isoString) return '';
     try {
@@ -351,7 +354,6 @@ export default function Chat() {
     }
   };
 
-  // Filtered conversation list
   const filteredConversations = conversations.filter((c) => {
     if (!searchFilter.trim()) return true;
     const q = searchFilter.toLowerCase();
@@ -361,30 +363,32 @@ export default function Chat() {
   });
 
   return (
-    <div className="chat-container">
-      <div className="chat-card">
-        {/* LEFT SIDEBAR */}
-        <aside className={`chat-sidebar ${activeConversation ? 'mobile-hidden' : ''}`}>
+    <div className="container chat-container">
+      <div className="chat-shell">
+        {/* LEFT INBOX */}
+        <aside
+          className={`chat-sidebar ${activeConversation ? 'mobile-hidden' : ''}`}
+          aria-label="Conversations inbox"
+        >
           <div className="chat-sidebar-header">
-            <h2 className="chat-sidebar-title">
-              <MessageSquare size={22} color="var(--color-primary)" />
-              Messages
-            </h2>
-            <button
-              className="chat-new-btn"
+            <h1 className="chat-sidebar-title">Messages</h1>
+            <Button
+              variant="primary"
+              size="sm"
               onClick={() => setShowNewChatModal(true)}
               title="Start a new chat with student ID"
             >
-              <Plus size={16} />
-              New Chat
-            </button>
+              <Plus size={15} aria-hidden="true" />
+              <span>New Chat</span>
+            </Button>
           </div>
 
           <div className="chat-search-box">
-            <Search size={16} className="chat-search-icon" />
+            <Search size={15} className="chat-search-icon" aria-hidden="true" />
             <input
-              type="text"
-              placeholder="Search conversations..."
+              type="search"
+              aria-label="Search conversations"
+              placeholder="Search people or items..."
               className="chat-search-input"
               value={searchFilter}
               onChange={(e) => setSearchFilter(e.target.value)}
@@ -392,35 +396,42 @@ export default function Chat() {
           </div>
 
           {loadingConversations ? (
-            <div className="chat-placeholder-state">
-              <RefreshCw size={24} className="animate-spin" />
-              <p style={{ marginTop: '0.5rem', fontSize: 'var(--font-size-sm)' }}>Loading conversations...</p>
+            <div className="chat-sidebar-skeletons" aria-busy="true" aria-label="Loading conversations">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="chat-thread-skeleton">
+                  <div className="skeleton" style={{ width: '40px', height: '40px', borderRadius: '9999px' }} />
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div className="skeleton" style={{ height: '14px', width: '55%' }} />
+                    <div className="skeleton" style={{ height: '12px', width: '85%' }} />
+                  </div>
+                </div>
+              ))}
             </div>
           ) : errorConversations ? (
-            <div className="chat-placeholder-state">
-              <AlertCircle size={28} color="#dc2626" />
-              <p style={{ marginTop: '0.5rem', color: '#dc2626', fontSize: 'var(--font-size-sm)' }}>
-                {errorConversations}
-              </p>
-              <button
+            <div className="chat-placeholder-state" role="alert">
+              <div className="chat-placeholder-icon error">
+                <AlertCircle size={24} aria-hidden="true" />
+              </div>
+              <p className="chat-placeholder-title">Unable to load inbox</p>
+              <p className="chat-placeholder-desc">{errorConversations}</p>
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => loadConversations()}
-                style={{
-                  marginTop: '0.75rem',
-                  fontSize: 'var(--font-size-xs)',
-                  color: 'var(--color-primary)',
-                  fontWeight: 600,
-                  textDecoration: 'underline'
-                }}
+                style={{ marginTop: 'var(--space-4)' }}
               >
-                Retry
-              </button>
+                <RefreshCw size={14} aria-hidden="true" />
+                <span>Retry</span>
+              </Button>
             </div>
           ) : filteredConversations.length === 0 ? (
             <div className="chat-placeholder-state">
-              <MessageSquare size={36} className="chat-placeholder-icon" />
+              <div className="chat-placeholder-icon">
+                <MessageSquare size={24} aria-hidden="true" />
+              </div>
               <p className="chat-placeholder-title">No conversations yet</p>
               <p className="chat-placeholder-desc">
-                When you enquire about marketplace listings or message other students, your chats will appear here.
+                Contact a seller on a listing or a student on Campus Requests to start chatting.
               </p>
             </div>
           ) : (
@@ -432,45 +443,55 @@ export default function Chat() {
                 const latestMsg = conv.latest_message;
 
                 return (
-                  <li
-                    key={conv.id}
-                    className={`chat-thread-item ${isActive ? 'active' : ''}`}
-                    onClick={() => handleSelectConversation(conv)}
-                  >
-                    <div className="chat-avatar">{initial}</div>
-                    <div className="chat-thread-content">
-                      <div className="chat-thread-top">
-                        <span className="chat-thread-username">{otherUser}</span>
-                        {latestMsg?.created_at && (
-                          <span className="chat-thread-time">{formatTime(latestMsg.created_at)}</span>
-                        )}
+                  <li key={conv.id} className="chat-thread-li">
+                    <button
+                      type="button"
+                      className={`chat-thread-item ${isActive ? 'active' : ''}`}
+                      onClick={() => handleSelectConversation(conv)}
+                      aria-current={isActive ? 'true' : undefined}
+                    >
+                      <div className="chat-avatar" aria-hidden="true">
+                        {initial}
                       </div>
-
-                      {(conv.listing_title || conv.request_title) && (
-                        <div className="chat-thread-listing" title={conv.listing_title || conv.request_title}>
-                          <Tag size={11} />
-                          <span>
-                            {conv.request_id ? `Request: ${conv.request_title}` : conv.listing_title}
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="chat-thread-preview-row">
-                        <p className="chat-thread-preview">
-                          {latestMsg ? (
-                            <>
-                              {latestMsg.sender_id === user?.id ? 'You: ' : ''}
-                              {latestMsg.content}
-                            </>
-                          ) : (
-                            <span style={{ fontStyle: 'italic', opacity: 0.7 }}>No messages yet</span>
+                      <div className="chat-thread-content">
+                        <div className="chat-thread-top">
+                          <span className="chat-thread-username">{otherUser}</span>
+                          {latestMsg?.created_at && (
+                            <span className="chat-thread-time">{formatTime(latestMsg.created_at)}</span>
                           )}
-                        </p>
-                        {conv.unread_count > 0 && (
-                          <span className="chat-unread-badge">{conv.unread_count}</span>
+                        </div>
+
+                        {(conv.listing_title || conv.request_title) && (
+                          <div
+                            className="chat-thread-context"
+                            title={conv.listing_title || conv.request_title}
+                          >
+                            <Tag size={11} aria-hidden="true" />
+                            <span>
+                              {conv.request_id ? `Request: ${conv.request_title}` : conv.listing_title}
+                            </span>
+                          </div>
                         )}
+
+                        <div className="chat-thread-preview-row">
+                          <span className="chat-thread-preview">
+                            {latestMsg ? (
+                              <>
+                                {latestMsg.sender_id === user?.id ? 'You: ' : ''}
+                                {latestMsg.content}
+                              </>
+                            ) : (
+                              <em>No messages yet</em>
+                            )}
+                          </span>
+                          {conv.unread_count > 0 && (
+                            <span className="chat-unread-badge" aria-label={`${conv.unread_count} unread`}>
+                              {conv.unread_count}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    </button>
                   </li>
                 );
               })}
@@ -478,18 +499,25 @@ export default function Chat() {
           )}
         </aside>
 
-        {/* MAIN CHAT AREA */}
-        <main className={`chat-main ${!activeConversation ? 'mobile-hidden' : ''}`}>
+        {/* RIGHT ACTIVE CONVERSATION */}
+        <section
+          className={`chat-main ${!activeConversation ? 'mobile-hidden' : ''}`}
+          aria-label="Active conversation"
+        >
           {activeConversation ? (
             <>
-              {/* Header */}
-              <div className="chat-main-header">
+              <header className="chat-main-header">
                 <div className="chat-main-header-left">
-                  <button className="chat-back-btn" onClick={handleBackToInbox} aria-label="Back to inbox">
-                    <ArrowLeft size={20} />
+                  <button
+                    type="button"
+                    className="icon-btn chat-back-btn"
+                    onClick={handleBackToInbox}
+                    aria-label="Back to inbox"
+                  >
+                    <ArrowLeft size={20} aria-hidden="true" />
                   </button>
 
-                  <div className="chat-avatar" style={{ width: '38px', height: '38px', fontSize: '14px' }}>
+                  <div className="chat-avatar chat-avatar-sm" aria-hidden="true">
                     {(activeConversation.other_user?.username || 'S').charAt(0).toUpperCase()}
                   </div>
 
@@ -497,9 +525,9 @@ export default function Chat() {
                     <span className="chat-header-username">
                       {activeConversation.other_user?.username || 'Student'}
                     </span>
-                    <span className="chat-header-status">
-                      <span className={`status-dot ${wsStatus}`} />
-                      {wsStatus === 'connected' && 'Online • Real-time'}
+                    <span className="chat-header-status" aria-live="polite">
+                      <span className={`status-dot ${wsStatus}`} aria-hidden="true" />
+                      {wsStatus === 'connected' && 'Online · Real-time'}
                       {wsStatus === 'connecting' && 'Connecting...'}
                       {wsStatus === 'reconnecting' && 'Reconnecting...'}
                       {wsStatus === 'disconnected' && 'Offline'}
@@ -509,49 +537,51 @@ export default function Chat() {
 
                 {(activeConversation.listing_title || activeConversation.request_title) && (
                   <div
-                    className="chat-header-listing-chip"
+                    className="chat-header-context-chip"
                     title={activeConversation.listing_title || activeConversation.request_title}
                   >
                     {activeConversation.listing_image ? (
                       <img
                         src={activeConversation.listing_image}
-                        alt="Listing"
+                        alt=""
                         className="chat-header-listing-thumb"
                       />
                     ) : (
-                      <Tag size={14} color="var(--color-primary)" />
+                      <Tag size={13} aria-hidden="true" />
                     )}
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span className="chat-header-context-text">
                       {activeConversation.request_id
                         ? `Request: ${activeConversation.request_title}`
                         : activeConversation.listing_title}
                     </span>
                   </div>
                 )}
-              </div>
+              </header>
 
-              {/* Messages Body */}
               <div className="chat-messages-container">
                 {loadingMessages ? (
-                  <div className="chat-placeholder-state">
-                    <RefreshCw size={24} className="animate-spin" />
-                    <p style={{ marginTop: '0.5rem', fontSize: 'var(--font-size-sm)' }}>
+                  <div className="chat-placeholder-state" aria-busy="true">
+                    <RefreshCw size={22} className="chat-spin-icon" aria-hidden="true" />
+                    <p className="chat-placeholder-desc" style={{ marginTop: 'var(--space-3)' }}>
                       Loading message history...
                     </p>
                   </div>
                 ) : messagesError ? (
-                  <div className="chat-placeholder-state">
-                    <AlertCircle size={28} color="#dc2626" />
-                    <p style={{ marginTop: '0.5rem', color: '#dc2626', fontSize: 'var(--font-size-sm)' }}>
-                      {messagesError}
-                    </p>
+                  <div className="chat-placeholder-state" role="alert">
+                    <div className="chat-placeholder-icon error">
+                      <AlertCircle size={24} aria-hidden="true" />
+                    </div>
+                    <p className="chat-placeholder-title">Message error</p>
+                    <p className="chat-placeholder-desc">{messagesError}</p>
                   </div>
                 ) : messages.length === 0 ? (
                   <div className="chat-placeholder-state">
-                    <MessageSquare size={36} className="chat-placeholder-icon" />
-                    <p className="chat-placeholder-title">No messages yet</p>
+                    <div className="chat-placeholder-icon">
+                      <MessageSquare size={24} aria-hidden="true" />
+                    </div>
+                    <p className="chat-placeholder-title">Start the conversation</p>
                     <p className="chat-placeholder-desc">
-                      Say hello to {activeConversation.other_user?.username || 'the student'} to begin the discussion!
+                      Say hello to {activeConversation.other_user?.username || 'the student'} below.
                     </p>
                   </div>
                 ) : (
@@ -566,7 +596,9 @@ export default function Chat() {
                       <React.Fragment key={msg.id || index}>
                         {showDateSeparator && (
                           <div className="chat-date-separator">
-                            <span>{new Date(msg.created_at).toLocaleDateString([], { dateStyle: 'medium' })}</span>
+                            <span>
+                              {new Date(msg.created_at).toLocaleDateString([], { dateStyle: 'medium' })}
+                            </span>
                           </div>
                         )}
                         <div className={`message-row ${isMe ? 'sent' : 'received'}`}>
@@ -574,11 +606,15 @@ export default function Chat() {
                           <div className="message-meta">
                             <span>{formatTime(msg.created_at)}</span>
                             {isMe && (
-                              <span title={msg.is_read ? 'Read' : 'Delivered'}>
+                              <span
+                                className="message-read-icon"
+                                title={msg.is_read ? 'Read' : 'Delivered'}
+                                aria-label={msg.is_read ? 'Read' : 'Delivered'}
+                              >
                                 {msg.is_read ? (
-                                  <CheckCheck size={13} color="var(--color-accent)" />
+                                  <CheckCheck size={13} className="read-check-active" aria-hidden="true" />
                                 ) : (
-                                  <Check size={13} />
+                                  <Check size={13} aria-hidden="true" />
                                 )}
                               </span>
                             )}
@@ -591,12 +627,15 @@ export default function Chat() {
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Input Footer */}
               <div className="chat-input-container">
                 <form className="chat-input-form" onSubmit={handleSendMessage}>
+                  <label htmlFor="chat-composer" className="visually-hidden">
+                    Message input
+                  </label>
                   <textarea
+                    id="chat-composer"
                     className="chat-textarea"
-                    placeholder="Type a message (Enter to send, Shift + Enter for newline)..."
+                    placeholder="Write a message... (Enter to send, Shift+Enter for newline)"
                     value={inputText}
                     rows={1}
                     onChange={(e) => setInputText(e.target.value)}
@@ -607,118 +646,92 @@ export default function Chat() {
                     type="submit"
                     className="chat-send-btn"
                     disabled={!inputText.trim() || isSending}
+                    aria-label="Send message"
                     title="Send message"
                   >
-                    <SendHorizontal size={18} />
+                    <SendHorizontal size={17} aria-hidden="true" />
                   </button>
                 </form>
               </div>
             </>
           ) : (
             <div className="chat-placeholder-state">
-              <MessageSquare size={52} className="chat-placeholder-icon" />
-              <h3 className="chat-placeholder-title">Select a conversation</h3>
+              <div className="chat-placeholder-icon">
+                <MessageSquare size={26} aria-hidden="true" />
+              </div>
+              <h2 className="chat-placeholder-title">Select a conversation</h2>
               <p className="chat-placeholder-desc">
-                Choose a conversation from the sidebar or click "New Chat" to start messaging another student.
+                Choose a conversation from your inbox or start a new chat using a student ID.
               </p>
             </div>
           )}
-        </main>
+        </section>
       </div>
 
-      {/* NEW CHAT MODAL */}
-      {showNewChatModal && (
-        <div className="chat-modal-overlay">
-          <div className="chat-modal-content">
-            <div className="chat-modal-header">
-              <h3 className="chat-modal-title">Start a New Conversation</h3>
-              <button
-                onClick={() => {
-                  setShowNewChatModal(false);
-                  setNewChatError(null);
-                }}
-                style={{ cursor: 'pointer', color: 'var(--color-text-muted)' }}
-                aria-label="Close modal"
-              >
-                <X size={20} />
-              </button>
+      {/* NEW CHAT NATIVE DIALOG */}
+      <dialog
+        ref={newChatDialogRef}
+        className="app-dialog"
+        aria-labelledby="new-chat-dialog-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          handleCloseNewChatModal();
+        }}
+      >
+        <div className="app-dialog-inner">
+          <div className="app-dialog-header">
+            <h2 id="new-chat-dialog-title" className="app-dialog-title">
+              Start a New Conversation
+            </h2>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={handleCloseNewChatModal}
+              aria-label="Close modal"
+            >
+              <X size={20} aria-hidden="true" />
+            </button>
+          </div>
+
+          <form onSubmit={handleCreateNewChat} className="chat-modal-form">
+            <p className="chat-modal-desc">
+              Enter a student&apos;s user ID to begin a private one-to-one conversation.
+            </p>
+
+            <div className="field-group">
+              <label htmlFor="new-chat-user-id" className="field-label">
+                Student User ID
+              </label>
+              <input
+                id="new-chat-user-id"
+                type="number"
+                required
+                placeholder="e.g. 2"
+                className="field-control"
+                value={newChatUserId}
+                onChange={(e) => setNewChatUserId(e.target.value)}
+                autoFocus
+              />
             </div>
 
-            <form onSubmit={handleCreateNewChat} className="chat-modal-form">
-              <p style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-muted)' }}>
-                Enter the student's Django user ID to begin a secure, private one-to-one conversation.
-              </p>
-
-              <div className="chat-form-group">
-                <label className="chat-form-label">Student User ID</label>
-                <input
-                  type="number"
-                  required
-                  placeholder="e.g. 2"
-                  className="chat-form-input"
-                  value={newChatUserId}
-                  onChange={(e) => setNewChatUserId(e.target.value)}
-                  autoFocus
-                />
+            {newChatError && (
+              <div className="alert alert-error" role="alert">
+                <AlertCircle size={15} aria-hidden="true" />
+                <span>{newChatError}</span>
               </div>
+            )}
 
-              {newChatError && (
-                <div
-                  style={{
-                    background: '#fee2e2',
-                    color: '#b91c1c',
-                    padding: '0.5rem 0.75rem',
-                    borderRadius: 'var(--radius-md)',
-                    fontSize: 'var(--font-size-xs)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.35rem'
-                  }}
-                >
-                  <AlertCircle size={14} />
-                  <span>{newChatError}</span>
-                </div>
-              )}
-
-              <div className="chat-modal-actions">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowNewChatModal(false);
-                    setNewChatError(null);
-                  }}
-                  style={{
-                    padding: 'var(--spacing-2) var(--spacing-4)',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1px solid var(--color-border)',
-                    fontSize: 'var(--font-size-sm)',
-                    fontWeight: 500,
-                    cursor: 'pointer'
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={newChatLoading}
-                  style={{
-                    padding: 'var(--spacing-2) var(--spacing-4)',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--color-primary)',
-                    color: '#ffffff',
-                    fontSize: 'var(--font-size-sm)',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    opacity: newChatLoading ? 0.6 : 1
-                  }}
-                >
-                  {newChatLoading ? 'Starting...' : 'Start Chat'}
-                </button>
-              </div>
-            </form>
-          </div>
+            <div className="chat-modal-actions">
+              <Button type="button" variant="outline" onClick={handleCloseNewChatModal}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" disabled={newChatLoading}>
+                {newChatLoading ? 'Starting...' : 'Start Chat'}
+              </Button>
+            </div>
+          </form>
         </div>
-      )}
+      </dialog>
     </div>
   );
 }

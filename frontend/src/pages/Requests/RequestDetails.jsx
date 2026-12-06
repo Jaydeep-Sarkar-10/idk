@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   User,
   Calendar,
-  IndianRupee,
   MessageSquare,
   AlertCircle,
   CheckCircle2,
@@ -12,8 +11,10 @@ import {
   Trash2,
   XCircle,
   RotateCcw,
+  ShieldAlert,
 } from 'lucide-react';
 import { Button } from '../../components/common/Button';
+import { Badge } from '../../components/common/Badge';
 import { useAuth } from '../../context/AuthContext';
 import { requestsAPI } from '../../api/requests';
 import { chatAPI } from '../../api/chat';
@@ -118,7 +119,12 @@ export default function RequestDetails() {
   if (loading) {
     return (
       <div className="container request-details-page">
-        <p>Loading request details...</p>
+        <div className="skeleton" style={{ height: '24px', width: '180px', marginBottom: 'var(--space-5)' }} />
+        <div className="request-details-card">
+          <div className="skeleton" style={{ height: '32px', width: '70%', marginBottom: 'var(--space-4)' }} />
+          <div className="skeleton" style={{ height: '22px', width: '40%', marginBottom: 'var(--space-6)' }} />
+          <div className="skeleton" style={{ height: '120px', width: '100%' }} />
+        </div>
       </div>
     );
   }
@@ -126,11 +132,12 @@ export default function RequestDetails() {
   if (!requestItem) {
     return (
       <div className="container request-details-page">
-        <div className="requests-state-box">
-          <h2>Request Unavailable</h2>
-          <p style={{ color: 'var(--color-text-muted)', margin: '0.5rem 0 1.25rem' }}>
-            {error || 'This request could not be found.'}
-          </p>
+        <div className="empty-state">
+          <div className="empty-state-icon">
+            <ShieldAlert size={24} aria-hidden="true" />
+          </div>
+          <h1 className="empty-state-title">Request Unavailable</h1>
+          <p className="empty-state-desc">{error || 'This request could not be found.'}</p>
           <Link to="/requests">
             <Button variant="primary">Back to Campus Requests</Button>
           </Link>
@@ -144,78 +151,51 @@ export default function RequestDetails() {
   return (
     <div className="container request-details-page">
       <Link to="/requests" className="request-details-back">
-        <ArrowLeft size={16} />
-        Back to Campus Requests
+        <ArrowLeft size={16} aria-hidden="true" />
+        <span>Back to Campus Requests</span>
       </Link>
 
-      <div className="request-details-card">
-        <div className="request-card-top" style={{ marginBottom: '1rem' }}>
+      <article className="request-details-card">
+        <div className="request-card-badges" style={{ marginBottom: 'var(--space-4)' }}>
           <span className="request-category-pill">{requestItem.category}</span>
-          <span className={`request-status-pill ${requestItem.status.toLowerCase()}`}>
-            {requestItem.status}
-          </span>
+          <Badge type={requestItem.status.toLowerCase()}>{requestItem.status}</Badge>
         </div>
 
-        <h1 style={{ fontSize: 'var(--font-size-3xl)', fontWeight: 800, marginBottom: '1rem' }}>
-          {requestItem.title}
-        </h1>
+        <h1 className="request-details-title">{requestItem.title}</h1>
 
-        <div className="request-budget-box" style={{ fontSize: 'var(--font-size-base)', marginBottom: '1.5rem' }}>
-          <IndianRupee size={16} />
-          <span>Budget: {formatBudgetRange(requestItem.min_budget, requestItem.max_budget)}</span>
+        <div className="request-budget-row request-details-budget">
+          <span className="request-budget-label">Target Budget</span>
+          <strong className="request-budget-value">
+            {formatBudgetRange(requestItem.min_budget, requestItem.max_budget)}
+          </strong>
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            gap: '1.5rem',
-            flexWrap: 'wrap',
-            padding: '1rem 0',
-            borderTop: '1px solid var(--color-border)',
-            borderBottom: '1px solid var(--color-border)',
-            marginBottom: '1.5rem',
-            fontSize: 'var(--font-size-sm)',
-          }}
-        >
+        <div className="request-details-meta-bar">
           <span className="request-meta-item">
-            <User size={16} />
-            Requested by <strong>{requestItem.requester_username}</strong>
+            <User size={15} aria-hidden="true" />
+            <span>
+              Requested by <strong>{requestItem.requester_username}</strong>
+            </span>
           </span>
           <span className="request-meta-item">
-            <Calendar size={16} />
-            Posted on {formatRequestDate(requestItem.created_at)}
+            <Calendar size={15} aria-hidden="true" />
+            <span>Posted {formatRequestDate(requestItem.created_at)}</span>
           </span>
         </div>
 
-        <div style={{ marginBottom: '2rem' }}>
-          <h3 style={{ fontSize: 'var(--font-size-lg)', fontWeight: 700, marginBottom: '0.5rem' }}>
-            Request Details
-          </h3>
-          <p style={{ color: 'var(--color-text-muted)', whiteSpace: 'pre-wrap', lineHeight: 1.65 }}>
-            {requestItem.description}
-          </p>
+        <div className="request-details-desc-block">
+          <h2 className="request-details-section-heading">Request Details</h2>
+          <p className="request-details-desc-text">{requestItem.description}</p>
         </div>
 
         {error && (
-          <div
-            style={{
-              background: '#fee2e2',
-              color: '#b91c1c',
-              padding: '0.75rem 1rem',
-              borderRadius: 'var(--radius-md)',
-              marginBottom: '1rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              fontSize: 'var(--font-size-sm)',
-            }}
-          >
-            <AlertCircle size={16} />
+          <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--space-5)' }}>
+            <AlertCircle size={16} aria-hidden="true" />
             <span>{error}</span>
           </div>
         )}
 
-        <div className="request-card-actions">
+        <div className="request-details-actions">
           {isOwner ? (
             <div className="request-owner-actions">
               <Button
@@ -223,26 +203,26 @@ export default function RequestDetails() {
                 onClick={() => setShowEditModal(true)}
                 disabled={actionBusy}
               >
-                <Edit3 size={15} style={{ marginRight: '6px' }} />
-                Edit Request
+                <Edit3 size={15} aria-hidden="true" />
+                <span>Edit Request</span>
               </Button>
               {requestItem.status === 'OPEN' ? (
                 <>
                   <Button
-                    variant="primary"
+                    variant="secondary"
                     onClick={() => handleStatusUpdate('FULFILLED')}
                     disabled={actionBusy}
                   >
-                    <CheckCircle2 size={15} style={{ marginRight: '6px' }} />
-                    Mark Fulfilled
+                    <CheckCircle2 size={15} aria-hidden="true" />
+                    <span>Mark Fulfilled</span>
                   </Button>
                   <Button
                     variant="outline"
                     onClick={() => handleStatusUpdate('CLOSED')}
                     disabled={actionBusy}
                   >
-                    <XCircle size={15} style={{ marginRight: '6px' }} />
-                    Close Request
+                    <XCircle size={15} aria-hidden="true" />
+                    <span>Close Request</span>
                   </Button>
                 </>
               ) : (
@@ -251,33 +231,33 @@ export default function RequestDetails() {
                   onClick={() => handleStatusUpdate('OPEN')}
                   disabled={actionBusy}
                 >
-                  <RotateCcw size={15} style={{ marginRight: '6px' }} />
-                  Reopen Request
+                  <RotateCcw size={15} aria-hidden="true" />
+                  <span>Reopen Request</span>
                 </Button>
               )}
               <Button
-                variant="outline"
+                variant="danger"
                 onClick={handleDelete}
                 disabled={actionBusy}
-                style={{ color: '#b91c1c', borderColor: '#fecaca', marginLeft: 'auto' }}
+                style={{ marginLeft: 'auto' }}
               >
-                <Trash2 size={15} style={{ marginRight: '6px' }} />
-                Delete
+                <Trash2 size={15} aria-hidden="true" />
+                <span>Delete</span>
               </Button>
             </div>
           ) : (
             <Button
               variant="primary"
+              size="lg"
               onClick={handleContactStudent}
               disabled={actionBusy || requestItem.status !== 'OPEN'}
-              style={{ padding: '12px 24px', fontSize: 'var(--font-size-base)' }}
             >
-              <MessageSquare size={18} style={{ marginRight: '8px' }} />
-              {actionBusy ? 'Connecting...' : 'Contact Student'}
+              <MessageSquare size={18} aria-hidden="true" />
+              <span>{actionBusy ? 'Connecting...' : 'Contact Student'}</span>
             </Button>
           )}
         </div>
-      </div>
+      </article>
 
       {showEditModal && (
         <RequestFormModal

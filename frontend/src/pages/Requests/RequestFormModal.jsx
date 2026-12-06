@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, AlertCircle } from 'lucide-react';
 import { Button } from '../../components/common/Button';
 import { categories } from '../../data/categories';
@@ -25,6 +25,7 @@ const extractErrorMessage = (err) => {
 
 export default function RequestFormModal({ initialRequest = null, onClose, onSaved }) {
   const isEditing = Boolean(initialRequest);
+  const dialogRef = useRef(null);
 
   const [title, setTitle] = useState(initialRequest?.title || '');
   const [category, setCategory] = useState(initialRequest?.category || '');
@@ -42,6 +43,23 @@ export default function RequestFormModal({ initialRequest = null, onClose, onSav
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
+    return () => {
+      if (dialog && dialog.open) {
+        dialog.close();
+      }
+    };
+  }, []);
+
+  const handleCancel = (e) => {
+    e.preventDefault();
+    onClose();
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -98,59 +116,61 @@ export default function RequestFormModal({ initialRequest = null, onClose, onSav
   };
 
   return (
-    <div className="request-modal-overlay">
-      <div className="request-modal-card">
-        <div className="request-modal-header">
-          <h2>{isEditing ? 'Edit Campus Request' : 'Post a Campus Request'}</h2>
+    <dialog
+      ref={dialogRef}
+      className="app-dialog"
+      aria-labelledby="req-modal-title"
+      onCancel={handleCancel}
+    >
+      <div className="app-dialog-inner">
+        <div className="app-dialog-header">
+          <h1 id="req-modal-title" className="app-dialog-title">
+            {isEditing ? 'Edit Campus Request' : 'Post a Campus Request'}
+          </h1>
           <button
             type="button"
+            className="icon-btn"
             onClick={onClose}
             aria-label="Close modal"
-            style={{ color: 'var(--color-text-muted)' }}
           >
-            <X size={20} />
+            <X size={20} aria-hidden="true" />
           </button>
         </div>
 
         {error && (
-          <div
-            style={{
-              background: '#fee2e2',
-              color: '#b91c1c',
-              padding: '0.75rem 1rem',
-              borderRadius: 'var(--radius-md)',
-              marginBottom: '1rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              fontSize: 'var(--font-size-sm)',
-            }}
-          >
-            <AlertCircle size={16} />
+          <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--space-4)' }}>
+            <AlertCircle size={16} aria-hidden="true" />
             <span>{error}</span>
           </div>
         )}
 
         <form className="request-form" onSubmit={handleSubmit}>
-          <div className="request-form-group">
-            <label htmlFor="req-title">Title *</label>
+          <div className="field-group">
+            <label htmlFor="req-title" className="field-label">
+              Title
+            </label>
             <input
               id="req-title"
+              name="title"
               type="text"
-              className="request-form-control"
+              className="field-control"
               placeholder="e.g. Looking for a second-hand bicycle"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               maxLength={255}
               required
+              autoFocus
             />
           </div>
 
-          <div className="request-form-group">
-            <label htmlFor="req-category">Category *</label>
+          <div className="field-group">
+            <label htmlFor="req-category" className="field-label">
+              Category
+            </label>
             <select
               id="req-category"
-              className="request-form-control"
+              name="category"
+              className="field-control"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               required
@@ -167,12 +187,15 @@ export default function RequestFormModal({ initialRequest = null, onClose, onSav
           </div>
 
           <div className="request-form-row">
-            <div className="request-form-group">
-              <label htmlFor="req-min-budget">Min Budget (₹, optional)</label>
+            <div className="field-group">
+              <label htmlFor="req-min-budget" className="field-label">
+                Min Budget (₹, optional)
+              </label>
               <input
                 id="req-min-budget"
+                name="min_budget"
                 type="number"
-                className="request-form-control"
+                className="field-control"
                 placeholder="e.g. 2000"
                 min="0"
                 step="0.01"
@@ -181,12 +204,15 @@ export default function RequestFormModal({ initialRequest = null, onClose, onSav
               />
             </div>
 
-            <div className="request-form-group">
-              <label htmlFor="req-max-budget">Max Budget (₹, optional)</label>
+            <div className="field-group">
+              <label htmlFor="req-max-budget" className="field-label">
+                Max Budget (₹, optional)
+              </label>
               <input
                 id="req-max-budget"
+                name="max_budget"
                 type="number"
-                className="request-form-control"
+                className="field-control"
                 placeholder="e.g. 3000"
                 min="0"
                 step="0.01"
@@ -196,13 +222,16 @@ export default function RequestFormModal({ initialRequest = null, onClose, onSav
             </div>
           </div>
 
-          <div className="request-form-group">
-            <label htmlFor="req-desc">Description *</label>
+          <div className="field-group">
+            <label htmlFor="req-desc" className="field-label">
+              Description
+            </label>
             <textarea
               id="req-desc"
+              name="description"
               rows={4}
-              className="request-form-control"
-              placeholder="Describe what you need, preferred condition, campus hostel/block, etc."
+              className="field-control"
+              placeholder="Describe what you need, preferred condition, or campus pickup area..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               required
@@ -219,6 +248,6 @@ export default function RequestFormModal({ initialRequest = null, onClose, onSav
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
   );
 }

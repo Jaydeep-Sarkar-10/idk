@@ -6,7 +6,11 @@ const ProtectedRoute = () => {
   const { user, loading } = useAuth();
 
   if (loading) {
-    return <div className="flex justify-center p-8">Loading...</div>;
+    return (
+      <div className="container" style={{ padding: '4rem 1rem' }}>
+        <div className="skeleton" style={{ height: '180px', maxWidth: '640px', margin: '0 auto' }} />
+      </div>
+    );
   }
 
   if (!user) {

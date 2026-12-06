@@ -1,17 +1,229 @@
-.create-listing { max-width: 600px; padding: var(--spacing-8) var(--spacing-4); }
-.form-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-6); }
-.steps-indicator { font-weight: 600; color: var(--color-text-muted); background: var(--color-bg-subtle); padding: var(--spacing-2) var(--spacing-4); border-radius: var(--radius-full); }
-.listing-form-card { padding: var(--spacing-8); }
-.listing-form { display: flex; flex-direction: column; gap: var(--spacing-6); }
-.form-step h2 { margin-bottom: var(--spacing-6); font-size: var(--font-size-2xl); color: var(--color-primary); }
-.form-group { display: flex; flex-direction: column; gap: var(--spacing-2); margin-bottom: var(--spacing-6); }
-.form-group label { font-weight: 600; color: var(--color-text-muted); font-size: var(--font-size-sm); }
-.form-input { padding: var(--spacing-3); border: 2px solid var(--color-border); border-radius: var(--radius-md); font-size: var(--font-size-base); transition: border-color 0.2s; }
-.form-input:focus { outline: none; border-color: var(--color-primary); }
-.type-toggle { display: flex; gap: var(--spacing-4); }
-.flex-1 { flex: 1; }
-.upload-area { border: 2px dashed var(--color-border); padding: var(--spacing-12); text-align: center; border-radius: var(--radius-lg); background: var(--color-bg-base); cursor: pointer; }
-.upload-area:hover { border-color: var(--color-primary); }
-.form-actions { display: flex; justify-content: space-between; padding-top: var(--spacing-6); margin-top: var(--spacing-4); }
-.border-top { border-top: 1px solid var(--color-border); }
-.ml-auto { margin-left: auto; }
+.create-listing-page {
+  max-width: 660px;
+  padding-block: var(--space-8) var(--space-16);
+}
+
+.create-listing-header {
+  margin-bottom: var(--space-6);
+}
+
+.create-listing-eyebrow {
+  display: inline-block;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  color: var(--color-accent-strong);
+  margin-bottom: var(--space-1);
+}
+
+.create-listing-title {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 800;
+  margin-bottom: var(--space-1);
+}
+
+.create-listing-subtitle {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+/* Step Tracker */
+.create-steps-nav {
+  margin-bottom: var(--space-6);
+}
+
+.create-steps-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-3);
+  list-style: none;
+}
+
+.create-step-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.create-step-item.active {
+  border-color: var(--color-accent-strong);
+  background-color: var(--color-accent-soft);
+  color: var(--color-text-main);
+}
+
+.create-step-item.completed {
+  border-color: var(--color-border-strong);
+  color: var(--color-text-main);
+}
+
+.create-step-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-bg-subtle);
+  color: var(--color-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.create-step-item.active .create-step-badge {
+  background-color: var(--color-primary);
+  color: var(--color-bg-surface);
+}
+
+.create-step-item.completed .create-step-badge {
+  background-color: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.create-step-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Form Card */
+.listing-form-card {
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-6);
+  box-shadow: var(--shadow-sm);
+}
+
+@media (min-width: 640px) {
+  .listing-form-card {
+    padding: var(--space-8);
+  }
+}
+
+.listing-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.form-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.form-step-heading {
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.type-choice-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.type-choice-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-bg-base);
+  text-align: left;
+  transition: all var(--transition-fast);
+}
+
+.type-choice-card strong {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-main);
+}
+
+.type-choice-card span {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.type-choice-card:hover {
+  border-color: var(--color-primary);
+}
+
+.type-choice-card.active {
+  background-color: var(--color-accent-soft);
+  border-color: var(--color-accent-strong);
+  box-shadow: 0 0 0 1px var(--color-accent-strong);
+}
+
+.pricing-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+}
+
+.upload-placeholder-card {
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-bg-base);
+  padding: var(--space-8) var(--space-5);
+  text-align: center;
+}
+
+.upload-placeholder-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-lg);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto var(--space-3);
+}
+
+.upload-placeholder-title {
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  color: var(--color-text-main);
+  margin-bottom: var(--space-1);
+}
+
+.upload-placeholder-desc {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  max-width: 380px;
+  margin-inline: auto;
+}
+
+.form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-border);
+}
+
+.form-actions-right {
+  margin-left: auto;
+}
+
+@media (max-width: 560px) {
+  .create-steps-list {
+    grid-template-columns: 1fr;
+  }
+  .type-choice-grid,
+  .pricing-two-col {
+    grid-template-columns: 1fr;
+  }
+}

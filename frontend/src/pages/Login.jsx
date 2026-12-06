@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { signInWithPopup } from 'firebase/auth';
 import { auth, googleProvider } from '../firebase';
+import { Button } from '../components/common/Button';
 import './Auth.css';
 
 const Login = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login, googleLogin } = useAuth();
   const [formData, setFormData] = useState({
     identifier: '',
@@ -16,6 +18,8 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  const destination = location.state?.from || '/';
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -28,7 +32,7 @@ const Login = () => {
 
     try {
       await login(formData);
-      navigate('/');
+      navigate(destination, { replace: true });
     } catch (err) {
       if (err && err.error) {
         setError(err.error);
@@ -51,10 +55,9 @@ const Login = () => {
       const result = await signInWithPopup(auth, googleProvider);
       const idToken = await result.user.getIdToken();
       await googleLogin(idToken);
-      navigate('/');
+      navigate(destination, { replace: true });
     } catch (err) {
       if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') {
-        // User cancelled, do nothing or show silent error
         console.log('Google login cancelled by user');
       } else if (err && err.error) {
         setError(err.error);
@@ -71,49 +74,91 @@ const Login = () => {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <h2 className="auth-title">Log in to your account</h2>
-        
-        {error && <div className="auth-error">{error}</div>}
+        <div className="auth-header">
+          <div className="auth-brand-dot" aria-hidden="true">
+            S
+          </div>
+          <h1 className="auth-title">Welcome back</h1>
+          <p className="auth-subtitle">Log in to your Sasta OLX student account</p>
+        </div>
 
-        <form onSubmit={handleSubmit}>
-          <div className="auth-form-group">
-            <label htmlFor="identifier" className="auth-label">Email or Mobile number</label>
+        {error && (
+          <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--space-4)' }}>
+            <AlertCircle size={16} aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="auth-form">
+          <div className="field-group">
+            <label htmlFor="identifier" className="field-label">
+              Email or Mobile number
+            </label>
             <input
-              id="identifier" name="identifier" type="text" required
-              value={formData.identifier} onChange={handleChange}
-              className="auth-input"
+              id="identifier"
+              name="identifier"
+              type="text"
+              autoComplete="username"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              value={formData.identifier}
+              onChange={handleChange}
+              className="field-control"
+              placeholder="student@university.edu or 9876543210"
             />
           </div>
 
-          <div className="auth-form-group">
-            <label htmlFor="password" className="auth-label">Password</label>
-            <input
-              id="password" name="password" type={showPassword ? 'text' : 'password'} required
-              value={formData.password} onChange={handleChange}
-              className="auth-input"
-            />
-            <button type="button" onClick={() => setShowPassword(!showPassword)} className="auth-password-toggle">
-              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-            </button>
+          <div className="field-group">
+            <label htmlFor="password" className="field-label">
+              Password
+            </label>
+            <div className="auth-password-wrap">
+              <input
+                id="password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+                value={formData.password}
+                onChange={handleChange}
+                className="field-control auth-password-input"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="auth-password-toggle"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+              >
+                {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+              </button>
+            </div>
           </div>
 
-          <button type="submit" disabled={loading} className="auth-btn-primary">
+          <Button type="submit" variant="primary" size="lg" disabled={loading} className="auth-submit-btn">
             {loading ? 'Logging in...' : 'Log in'}
-          </button>
-          
-          <button 
-            type="button" 
-            className="auth-btn-google" 
-            onClick={handleGoogleLogin} 
-            disabled={loading}
-          >
-            <img src="https://www.svgrepo.com/show/475656/google-color.svg" alt="Google" />
-            {loading ? 'Please wait...' : 'Continue with Google'}
-          </button>
+          </Button>
         </form>
-        
+
+        <div className="auth-divider">or</div>
+
+        <button
+          type="button"
+          className="auth-btn-google"
+          onClick={handleGoogleLogin}
+          disabled={loading}
+        >
+          <img src="https://www.svgrepo.com/show/475656/google-color.svg" alt="" aria-hidden="true" />
+          <span>{loading ? 'Please wait...' : 'Continue with Google'}</span>
+        </button>
+
         <div className="auth-footer">
-          Don't have an account? <Link to="/signup" className="auth-link">Sign up</Link>
+          Don&apos;t have an account?{' '}
+          <Link to="/signup" className="auth-link">
+            Sign up
+          </Link>
         </div>
       </div>
     </div>

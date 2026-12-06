@@ -17,7 +17,9 @@ import {
   Package,
   Boxes,
   ArrowRight,
-  Sparkles
+  MessageSquare,
+  Repeat,
+  SearchCheck,
 } from 'lucide-react';
 import './Home.css';
 
@@ -34,7 +36,7 @@ const ICON_MAP = {
   Palette,
   Lamp,
   Package,
-  Boxes
+  Boxes,
 };
 
 export default function Home() {
@@ -42,26 +44,67 @@ export default function Home() {
     <div className="home">
       <section className="hero">
         <div className="container hero-container">
-          <div className="hero-content">
-            <h1 className="hero-title">Campus marketplace, <span className="highlight">reimagined.</span></h1>
-            <p className="hero-subtitle">Buy, sell, and rent books, electronics, and hostel essentials — all within your university. Secure, local, and built by students, for students.</p>
-            <div className="hero-cta">
-              <Link to="/marketplace"><Button variant="primary" className="hero-btn">Start Exploring</Button></Link>
-              <Link to="/sell"><Button variant="outline" className="hero-btn bg-white">Sell an Item</Button></Link>
+          <div className="hero-eyebrow">
+            <span className="hero-eyebrow-dot" aria-hidden="true" />
+            <span>Chandigarh University Campus Marketplace</span>
+          </div>
+
+          <h1 className="hero-title">
+            Good finds. Better prices.{' '}
+            <span className="hero-title-accent">Right on campus.</span>
+          </h1>
+
+          <p className="hero-subtitle">
+            Buy, sell, rent, and request textbooks, cycles, gadgets, and hostel essentials directly
+            with fellow students — all in one campus space.
+          </p>
+
+          <div className="hero-cta">
+            <Link to="/marketplace">
+              <Button variant="primary" size="lg">
+                Explore Marketplace
+                <ArrowRight size={17} aria-hidden="true" />
+              </Button>
+            </Link>
+            <Link to="/sell">
+              <Button variant="outline" size="lg">
+                Sell an Item
+              </Button>
+            </Link>
+          </div>
+
+          <div className="hero-secondary-link-wrap">
+            <Link to="/requests" className="hero-secondary-link">
+              Looking for something specific? Browse Campus Requests
+              <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
+
+          <div className="hero-highlights" aria-label="Marketplace capabilities">
+            <div className="hero-highlight-item">
+              <Repeat size={16} aria-hidden="true" />
+              <span>Buy, Sell &amp; Daily Rentals</span>
+            </div>
+            <div className="hero-highlight-item">
+              <SearchCheck size={16} aria-hidden="true" />
+              <span>Student-Posted Campus Requests</span>
+            </div>
+            <div className="hero-highlight-item">
+              <MessageSquare size={16} aria-hidden="true" />
+              <span>Direct Real-Time Messaging</span>
             </div>
           </div>
         </div>
       </section>
 
-      <section className="categories container">
+      <section className="categories container" aria-labelledby="categories-heading">
         <div className="section-header">
-          <div className="section-badge">
-            <Sparkles size={14} className="badge-sparkle" />
-            <span>Campus Catalog</span>
-          </div>
-          <h2 className="section-title">Browse by Category</h2>
+          <div className="section-eyebrow">Campus Catalog</div>
+          <h2 id="categories-heading" className="section-title">
+            Browse by Category
+          </h2>
           <p className="section-subtitle">
-            Find everything you need for college life, organized across 13 specialized campus categories
+            Explore items organized across 13 campus categories, from semester textbooks to hostel essentials.
           </p>
         </div>
 
@@ -74,16 +117,10 @@ export default function Home() {
                 key={cat.id}
                 className="category-link"
               >
-                <div
-                  className="category-card"
-                  style={{
-                    '--cat-color': cat.color,
-                    '--cat-bg': cat.bgGradient
-                  }}
-                >
+                <article className="category-card">
                   <div className="category-card-top">
                     <div className="category-icon-wrapper">
-                      <Icon size={24} className="category-icon" />
+                      <Icon size={20} aria-hidden="true" />
                     </div>
                     <span className="category-tag">{cat.tag}</span>
                   </div>
@@ -95,10 +132,11 @@ export default function Home() {
 
                   <div className="category-footer">
                     <span className="category-action">
-                      Explore category <ArrowRight size={14} className="arrow-icon" />
+                      Explore
+                      <ArrowRight size={14} className="arrow-icon" aria-hidden="true" />
                     </span>
                   </div>
-                </div>
+                </article>
               </Link>
             );
           })}

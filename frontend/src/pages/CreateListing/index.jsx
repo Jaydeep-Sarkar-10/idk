@@ -3,8 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { categories } from '../../data/categories';
 import { listingsAPI } from '../../api/listings';
-import { AlertCircle, CheckCircle2, Image as ImageIcon } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Image as ImageIcon, Check, ArrowRight } from 'lucide-react';
 import './CreateListing.css';
+
+const STEPS = [
+  { number: 1, label: 'Item Details' },
+  { number: 2, label: 'Pricing & Description' },
+  { number: 3, label: 'Photos' },
+];
 
 const extractErrorMessage = (err) => {
   if (!err) return 'Failed to publish listing. Please try again.';
@@ -86,7 +92,6 @@ export default function CreateListing() {
       return;
     }
 
-    // Step 3: Publish Listing to backend
     const payload = {
       title: title.trim(),
       description: description.trim(),
@@ -115,47 +120,48 @@ export default function CreateListing() {
   };
 
   return (
-    <div className="container create-listing">
-      <div className="form-header">
-        <h1>Create Listing</h1>
-        <div className="steps-indicator">Step {step} of 3</div>
+    <div className="container create-listing-page">
+      <div className="create-listing-header">
+        <span className="create-listing-eyebrow">New Marketplace Listing</span>
+        <h1 className="create-listing-title">Create a Listing</h1>
+        <p className="create-listing-subtitle">
+          List an item to sell or rent out to fellow Chandigarh University students.
+        </p>
       </div>
 
-      <div className="card listing-form-card">
+      {/* Step Progress Indicator */}
+      <nav aria-label="Listing progress" className="create-steps-nav">
+        <ol className="create-steps-list">
+          {STEPS.map((s) => {
+            const isCompleted = step > s.number;
+            const isCurrent = step === s.number;
+            return (
+              <li
+                key={s.number}
+                className={`create-step-item ${isCurrent ? 'active' : ''} ${isCompleted ? 'completed' : ''}`}
+                aria-current={isCurrent ? 'step' : undefined}
+              >
+                <span className="create-step-badge" aria-hidden="true">
+                  {isCompleted ? <Check size={14} /> : s.number}
+                </span>
+                <span className="create-step-label">{s.label}</span>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+
+      <div className="listing-form-card">
         {error && (
-          <div
-            style={{
-              background: '#fee2e2',
-              color: '#b91c1c',
-              padding: '0.75rem 1rem',
-              borderRadius: 'var(--radius-md)',
-              marginBottom: '1rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              fontSize: 'var(--font-size-sm)',
-            }}
-          >
-            <AlertCircle size={16} />
+          <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--space-5)' }}>
+            <AlertCircle size={16} aria-hidden="true" />
             <span>{error}</span>
           </div>
         )}
 
         {success && (
-          <div
-            style={{
-              background: '#dcfce7',
-              color: '#166534',
-              padding: '0.75rem 1rem',
-              borderRadius: 'var(--radius-md)',
-              marginBottom: '1rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              fontSize: 'var(--font-size-sm)',
-            }}
-          >
-            <CheckCircle2 size={16} />
+          <div className="alert alert-success" role="status" style={{ marginBottom: 'var(--space-5)' }}>
+            <CheckCircle2 size={16} aria-hidden="true" />
             <span>{success}</span>
           </div>
         )}
@@ -163,35 +169,42 @@ export default function CreateListing() {
         <form className="listing-form" onSubmit={handleStepSubmit}>
           {step === 1 && (
             <div className="form-step">
-              <h2>Item Details</h2>
-              <div className="form-group">
-                <label>Transaction Type</label>
-                <div className="type-toggle">
-                  <Button
-                    variant={type === 'SELL' ? 'primary' : 'outline'}
+              <h2 className="form-step-heading">Item Details</h2>
+
+              <div className="field-group">
+                <span className="field-label">Transaction Type</span>
+                <div className="type-choice-grid" role="group" aria-label="Transaction type">
+                  <button
+                    type="button"
+                    className={`type-choice-card ${type === 'SELL' ? 'active' : ''}`}
                     onClick={() => setType('SELL')}
-                    type="button"
-                    className="flex-1"
+                    aria-pressed={type === 'SELL'}
                   >
-                    Sell
-                  </Button>
-                  <Button
-                    variant={type === 'RENT' ? 'primary' : 'outline'}
+                    <strong>Sell Item</strong>
+                    <span>One-time sale to a student</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`type-choice-card ${type === 'RENT' ? 'active' : ''}`}
                     onClick={() => setType('RENT')}
-                    type="button"
-                    className="flex-1"
+                    aria-pressed={type === 'RENT'}
                   >
-                    Rent
-                  </Button>
+                    <strong>Rent Out</strong>
+                    <span>Charge a daily rate + deposit</span>
+                  </button>
                 </div>
               </div>
 
-              <div className="form-group">
-                <label>Title</label>
+              <div className="field-group">
+                <label htmlFor="listing-title" className="field-label">
+                  Title
+                </label>
                 <input
+                  id="listing-title"
+                  name="title"
                   type="text"
-                  className="form-input"
-                  placeholder="What are you listing?"
+                  className="field-control"
+                  placeholder="e.g. Casio fx-991EX ClassWiz Calculator"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   maxLength={255}
@@ -199,16 +212,20 @@ export default function CreateListing() {
                 />
               </div>
 
-              <div className="form-group">
-                <label>Category</label>
+              <div className="field-group">
+                <label htmlFor="listing-category" className="field-label">
+                  Category
+                </label>
                 <select
-                  className="form-input"
+                  id="listing-category"
+                  name="category"
+                  className="field-control"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   required
                 >
                   <option value="" disabled>
-                    Select Category
+                    Select a category
                   </option>
                   {categories.map((c) => (
                     <option key={c.id} value={c.name}>
@@ -222,13 +239,18 @@ export default function CreateListing() {
 
           {step === 2 && (
             <div className="form-step">
-              <h2>Pricing & Description</h2>
+              <h2 className="form-step-heading">Pricing &amp; Description</h2>
+
               {type === 'SELL' ? (
-                <div className="form-group">
-                  <label>Price (₹)</label>
+                <div className="field-group">
+                  <label htmlFor="listing-price" className="field-label">
+                    Selling Price (₹)
+                  </label>
                   <input
+                    id="listing-price"
+                    name="price"
                     type="number"
-                    className="form-input"
+                    className="field-control"
                     placeholder="e.g. 500"
                     min="0.01"
                     step="0.01"
@@ -238,12 +260,16 @@ export default function CreateListing() {
                   />
                 </div>
               ) : (
-                <>
-                  <div className="form-group">
-                    <label>Price per day (₹)</label>
+                <div className="pricing-two-col">
+                  <div className="field-group">
+                    <label htmlFor="listing-rental-price" className="field-label">
+                      Daily Rental Price (₹)
+                    </label>
                     <input
+                      id="listing-rental-price"
+                      name="rental_price"
                       type="number"
-                      className="form-input"
+                      className="field-control"
                       placeholder="e.g. 50"
                       min="0.01"
                       step="0.01"
@@ -252,11 +278,15 @@ export default function CreateListing() {
                       required
                     />
                   </div>
-                  <div className="form-group">
-                    <label>Security Deposit (₹)</label>
+                  <div className="field-group">
+                    <label htmlFor="listing-deposit" className="field-label">
+                      Security Deposit (₹)
+                    </label>
                     <input
+                      id="listing-deposit"
+                      name="security_deposit"
                       type="number"
-                      className="form-input"
+                      className="field-control"
                       placeholder="e.g. 500"
                       min="0"
                       step="0.01"
@@ -265,40 +295,48 @@ export default function CreateListing() {
                       required
                     />
                   </div>
-                </>
+                </div>
               )}
 
-              <div className="form-group">
-                <label>Description</label>
+              <div className="field-group">
+                <label htmlFor="listing-description" className="field-label">
+                  Description
+                </label>
                 <textarea
-                  className="form-input"
-                  rows="4"
-                  placeholder="Describe condition, reasons for selling, etc."
+                  id="listing-description"
+                  name="description"
+                  className="field-control"
+                  rows={5}
+                  placeholder="Describe item condition, age, included accessories, or pickup location on campus..."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   required
-                ></textarea>
+                />
               </div>
             </div>
           )}
 
           {step === 3 && (
             <div className="form-step">
-              <h2>Photos</h2>
-              <div className="upload-area">
-                <ImageIcon size={32} style={{ margin: '0 auto 0.5rem', opacity: 0.45 }} />
-                <p>Photo upload coming soon.</p>
-                <span className="text-muted text-sm">
-                  You can publish your listing now without photos.
-                </span>
+              <h2 className="form-step-heading">Photos</h2>
+              <div className="upload-placeholder-card" aria-label="Photo upload unavailable">
+                <div className="upload-placeholder-icon">
+                  <ImageIcon size={28} aria-hidden="true" />
+                </div>
+                <p className="upload-placeholder-title">Photo uploads are currently unavailable</p>
+                <p className="upload-placeholder-desc">
+                  You can publish your listing right now without photos. Review your details and click
+                  Publish Listing below.
+                </p>
               </div>
             </div>
           )}
 
-          <div className="form-actions border-top">
+          <div className="form-actions">
             {step > 1 && (
               <Button
                 variant="outline"
+                size="md"
                 type="button"
                 onClick={() => {
                   setError('');
@@ -309,15 +347,18 @@ export default function CreateListing() {
                 Back
               </Button>
             )}
-            {step < 3 ? (
-              <Button variant="primary" type="submit" className="ml-auto">
-                Next
-              </Button>
-            ) : (
-              <Button variant="accent" type="submit" className="ml-auto" disabled={submitting}>
-                {submitting ? 'Publishing...' : 'Publish Listing'}
-              </Button>
-            )}
+            <div className="form-actions-right">
+              {step < 3 ? (
+                <Button variant="primary" size="md" type="submit">
+                  <span>Continue</span>
+                  <ArrowRight size={16} aria-hidden="true" />
+                </Button>
+              ) : (
+                <Button variant="primary" size="md" type="submit" disabled={submitting}>
+                  {submitting ? 'Publishing...' : 'Publish Listing'}
+                </Button>
+              )}
+            </div>
           </div>
         </form>
       </div>

@@ -6,17 +6,18 @@ import {
   MessageSquare,
   User,
   Calendar,
-  IndianRupee,
   AlertCircle,
   CheckCircle2,
   Edit3,
   Trash2,
   XCircle,
-  Sparkles,
   RotateCcw,
+  Megaphone,
+  X,
 } from 'lucide-react';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
+import { Badge } from '../../components/common/Badge';
 import { categories } from '../../data/categories';
 import { useAuth } from '../../context/AuthContext';
 import { requestsAPI } from '../../api/requests';
@@ -25,11 +26,13 @@ import RequestFormModal from './RequestFormModal';
 import { formatBudgetRange, formatRequestDate } from './utils';
 import './Requests.css';
 
+const SKELETON_COUNT = 6;
+
 export default function Requests() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const [activeTab, setActiveTab] = useState('browse'); // 'browse' | 'my'
+  const [activeTab, setActiveTab] = useState('browse');
   const [requests, setRequests] = useState([]);
   const [myRequests, setMyRequests] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -37,7 +40,6 @@ export default function Requests() {
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
 
-  // Pagination & Filters for Browse Open Requests
   const [page, setPage] = useState(1);
   const [hasNextPage, setHasNextPage] = useState(false);
   const [search, setSearch] = useState('');
@@ -45,7 +47,6 @@ export default function Requests() {
   const [minBudget, setMinBudget] = useState('');
   const [maxBudget, setMaxBudget] = useState('');
 
-  // Modal state
   const [showModal, setShowModal] = useState(false);
   const [editingRequest, setEditingRequest] = useState(null);
   const [busyRequestId, setBusyRequestId] = useState(null);
@@ -129,7 +130,7 @@ export default function Requests() {
     const wasEditing = Boolean(editingRequest);
     setShowModal(false);
     setEditingRequest(null);
-    setFeedback(wasEditing ? 'Request updated successfully!' : 'Your request has been posted!');
+    setFeedback(wasEditing ? 'Request updated successfully.' : 'Your request has been posted.');
     if (activeTab === 'browse') {
       fetchOpenRequests(1, false);
     } else {
@@ -212,34 +213,40 @@ export default function Requests() {
     setMaxBudget('');
   };
 
+  const hasFilters = Boolean(search) || category !== 'ALL' || Boolean(minBudget) || Boolean(maxBudget);
   const displayedItems = activeTab === 'browse' ? requests : myRequests;
 
   return (
     <div className="container requests-page">
-      <section className="requests-hero">
-        <div>
-          <h1 className="requests-hero-title">Campus Requests</h1>
-          <p className="requests-hero-subtitle">
+      <section className="requests-header-card">
+        <div className="requests-header-copy">
+          <span className="requests-eyebrow">Student Wanted Board</span>
+          <h1 className="requests-title">Campus Requests</h1>
+          <p className="requests-subtitle">
             Looking for something? Post a request and let the campus community help you find it.
           </p>
         </div>
-        <Button variant="accent" className="requests-post-btn" onClick={handleOpenPostModal}>
-          <Plus size={18} />
-          Post a Request
+        <Button variant="primary" size="lg" className="requests-post-btn" onClick={handleOpenPostModal}>
+          <Plus size={18} aria-hidden="true" />
+          <span>Post a Request</span>
         </Button>
       </section>
 
-      <div className="requests-tabs">
+      <div className="tabs-bar" role="tablist" aria-label="Campus requests view">
         <button
           type="button"
-          className={`requests-tab-btn ${activeTab === 'browse' ? 'active' : ''}`}
+          role="tab"
+          aria-selected={activeTab === 'browse'}
+          className={`tab-item ${activeTab === 'browse' ? 'active' : ''}`}
           onClick={() => handleTabSwitch('browse')}
         >
           Browse Open Requests
         </button>
         <button
           type="button"
-          className={`requests-tab-btn ${activeTab === 'my' ? 'active' : ''}`}
+          role="tab"
+          aria-selected={activeTab === 'my'}
+          className={`tab-item ${activeTab === 'my' ? 'active' : ''}`}
           onClick={() => handleTabSwitch('my')}
         >
           My Requests
@@ -248,121 +255,138 @@ export default function Requests() {
 
       {feedback && (
         <div
-          style={{
-            background: '#dcfce7',
-            color: '#166534',
-            padding: '0.75rem 1rem',
-            borderRadius: 'var(--radius-md)',
-            marginBottom: '1.25rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: 'var(--font-size-sm)',
-          }}
+          className="alert alert-success"
+          role="status"
+          style={{ marginBottom: 'var(--space-5)', justifyContent: 'space-between', alignItems: 'center' }}
         >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
-            <CheckCircle2 size={16} />
-            {feedback}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+            <CheckCircle2 size={16} aria-hidden="true" />
+            <span>{feedback}</span>
           </span>
-          <button type="button" onClick={() => setFeedback('')} style={{ fontWeight: 700 }}>
-            Dismiss
+          <button
+            type="button"
+            onClick={() => setFeedback('')}
+            className="icon-btn"
+            aria-label="Dismiss notification"
+            style={{ width: '28px', height: '28px' }}
+          >
+            <X size={15} aria-hidden="true" />
           </button>
         </div>
       )}
 
       {error && (
-        <div
-          style={{
-            background: '#fee2e2',
-            color: '#b91c1c',
-            padding: '0.75rem 1rem',
-            borderRadius: 'var(--radius-md)',
-            marginBottom: '1.25rem',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.5rem',
-            fontSize: 'var(--font-size-sm)',
-          }}
-        >
-          <AlertCircle size={16} />
+        <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--space-5)' }}>
+          <AlertCircle size={16} aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
 
       {activeTab === 'browse' && (
-        <div className="requests-toolbar">
-          <div className="requests-search-wrap">
-            <Search size={16} color="var(--color-text-light)" />
+        <search className="requests-toolbar-wrap">
+          <div className="requests-toolbar">
+            <div className="requests-search-wrap">
+              <Search size={16} className="requests-search-icon" aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Search requests"
+                placeholder="Search requests by title or description..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="icon-btn"
+                  aria-label="Clear search"
+                  style={{ width: '28px', height: '28px' }}
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            <select
+              className="field-control"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              aria-label="Filter by category"
+            >
+              <option value="ALL">All Categories</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+
             <input
-              type="text"
-              placeholder="Search requests by title or description..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              type="number"
+              min="0"
+              placeholder="Min budget (₹)"
+              aria-label="Minimum budget"
+              className="field-control"
+              value={minBudget}
+              onChange={(e) => setMinBudget(e.target.value)}
             />
+
+            <input
+              type="number"
+              min="0"
+              placeholder="Max budget (₹)"
+              aria-label="Maximum budget"
+              className="field-control"
+              value={maxBudget}
+              onChange={(e) => setMaxBudget(e.target.value)}
+            />
+
+            {hasFilters && (
+              <Button variant="outline" onClick={resetFilters}>
+                Reset
+              </Button>
+            )}
           </div>
-
-          <select
-            className="requests-filter-select"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            aria-label="Filter by category"
-          >
-            <option value="ALL">All Categories</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.name}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-
-          <input
-            type="number"
-            min="0"
-            placeholder="Min ₹"
-            className="requests-filter-input"
-            value={minBudget}
-            onChange={(e) => setMinBudget(e.target.value)}
-          />
-
-          <input
-            type="number"
-            min="0"
-            placeholder="Max ₹"
-            className="requests-filter-input"
-            value={maxBudget}
-            onChange={(e) => setMaxBudget(e.target.value)}
-          />
-
-          {(search || category !== 'ALL' || minBudget || maxBudget) && (
-            <Button variant="outline" onClick={resetFilters}>
-              Reset
-            </Button>
-          )}
-        </div>
+        </search>
       )}
 
       {loading ? (
-        <div className="requests-state-box">
-          <p>Loading campus requests...</p>
+        <div className="requests-grid" aria-busy="true" aria-label="Loading campus requests">
+          {Array.from({ length: SKELETON_COUNT }).map((_, idx) => (
+            <div key={idx} className="request-skeleton-card">
+              <div className="skeleton" style={{ height: '22px', width: '75%' }} />
+              <div className="skeleton" style={{ height: '18px', width: '48%' }} />
+              <div className="skeleton" style={{ height: '54px', width: '100%' }} />
+              <div className="skeleton" style={{ height: '34px', width: '45%' }} />
+              <div className="skeleton" style={{ height: '38px', width: '100%', marginTop: 'auto' }} />
+            </div>
+          ))}
         </div>
       ) : displayedItems.length === 0 ? (
-        <div className="requests-state-box">
-          <div className="requests-state-icon">
-            <Sparkles size={28} />
+        <div className="empty-state">
+          <div className="empty-state-icon">
+            <Megaphone size={24} aria-hidden="true" />
           </div>
-          <h3>
+          <h2 className="empty-state-title">
             {activeTab === 'my'
               ? 'You have not posted any requests yet'
               : 'No matching campus requests found'}
-          </h3>
-          <p style={{ color: 'var(--color-text-muted)', margin: '0.5rem 0 1.25rem' }}>
+          </h2>
+          <p className="empty-state-desc">
             {activeTab === 'my'
-              ? 'Need a book, cycle, or hostel essential? Post your first request now.'
+              ? 'Looking for a textbook, bicycle, or hostel item? Post your first request for the campus.'
               : 'Try adjusting your search filters or be the first student to post a request.'}
           </p>
-          <Button variant="primary" onClick={handleOpenPostModal}>
-            Post a Request
-          </Button>
+          <div className="empty-actions">
+            <Button variant="primary" onClick={handleOpenPostModal}>
+              Post a Request
+            </Button>
+            {hasFilters && activeTab === 'browse' && (
+              <Button variant="outline" onClick={resetFilters}>
+                Clear Filters
+              </Button>
+            )}
+          </div>
         </div>
       ) : (
         <>
@@ -373,109 +397,119 @@ export default function Requests() {
 
               return (
                 <Card key={item.id} className="request-card">
-                  <div className="request-card-top">
+                  {/* 1. Request Title */}
+                  <Link to={`/requests/${item.id}`} className="request-title-link">
+                    <h2 className="request-card-title">{item.title}</h2>
+                  </Link>
+
+                  {/* 2. Category and Status */}
+                  <div className="request-card-badges">
                     <span className="request-category-pill" title={item.category}>
                       {item.category}
                     </span>
-                    <span className={`request-status-pill ${item.status.toLowerCase()}`}>
-                      {item.status}
-                    </span>
+                    <Badge type={item.status.toLowerCase()}>{item.status}</Badge>
                   </div>
 
-                  <Link to={`/requests/${item.id}`} className="request-title-link">
-                    <h3 className="request-card-title">{item.title}</h3>
-                  </Link>
-
+                  {/* 3. Description Preview */}
                   <p className="request-card-desc">{item.description}</p>
 
-                  <div className="request-budget-box">
-                    <IndianRupee size={14} />
-                    <span>{formatBudgetRange(item.min_budget, item.max_budget)}</span>
+                  {/* 4. Budget Range */}
+                  <div className="request-budget-row">
+                    <span className="request-budget-label">Budget</span>
+                    <strong className="request-budget-value">
+                      {formatBudgetRange(item.min_budget, item.max_budget)}
+                    </strong>
                   </div>
 
+                  {/* 5. Requester Info & Date */}
                   <div className="request-card-meta">
                     <span className="request-meta-item">
-                      <User size={14} />
-                      {item.requester_username}
+                      <User size={14} aria-hidden="true" />
+                      <span>{item.requester_username}</span>
                     </span>
                     <span className="request-meta-item">
-                      <Calendar size={14} />
-                      {formatRequestDate(item.created_at)}
+                      <Calendar size={14} aria-hidden="true" />
+                      <span>{formatRequestDate(item.created_at)}</span>
                     </span>
                   </div>
 
+                  {/* 6. Actions */}
                   <div className="request-card-actions">
                     {isOwner ? (
                       <div className="request-owner-actions">
-                        <button
-                          type="button"
-                          className="request-icon-action-btn"
+                        <Button
+                          variant="outline"
+                          size="sm"
                           onClick={() => {
                             setEditingRequest(item);
                             setShowModal(true);
                           }}
                           disabled={isBusy}
                         >
-                          <Edit3 size={13} />
-                          Edit
-                        </button>
+                          <Edit3 size={13} aria-hidden="true" />
+                          <span>Edit</span>
+                        </Button>
 
                         {item.status === 'OPEN' ? (
                           <>
-                            <button
-                              type="button"
-                              className="request-icon-action-btn success"
+                            <Button
+                              variant="secondary"
+                              size="sm"
                               onClick={() => handleStatusUpdate(item, 'FULFILLED')}
                               disabled={isBusy}
                             >
-                              <CheckCircle2 size={13} />
-                              Fulfill
-                            </button>
-                            <button
-                              type="button"
-                              className="request-icon-action-btn"
+                              <CheckCircle2 size={13} aria-hidden="true" />
+                              <span>Fulfill</span>
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
                               onClick={() => handleStatusUpdate(item, 'CLOSED')}
                               disabled={isBusy}
                             >
-                              <XCircle size={13} />
-                              Close
-                            </button>
+                              <XCircle size={13} aria-hidden="true" />
+                              <span>Close</span>
+                            </Button>
                           </>
                         ) : (
-                          <button
-                            type="button"
-                            className="request-icon-action-btn"
+                          <Button
+                            variant="outline"
+                            size="sm"
                             onClick={() => handleStatusUpdate(item, 'OPEN')}
                             disabled={isBusy}
                           >
-                            <RotateCcw size={13} />
-                            Reopen
-                          </button>
+                            <RotateCcw size={13} aria-hidden="true" />
+                            <span>Reopen</span>
+                          </Button>
                         )}
 
-                        <button
-                          type="button"
-                          className="request-icon-action-btn danger"
+                        <Button
+                          variant="danger"
+                          size="sm"
                           onClick={() => handleDeleteRequest(item)}
                           disabled={isBusy}
+                          aria-label={`Delete ${item.title}`}
                         >
-                          <Trash2 size={13} />
-                          Delete
-                        </button>
+                          <Trash2 size={13} aria-hidden="true" />
+                          <span>Delete</span>
+                        </Button>
                       </div>
                     ) : (
                       <>
                         <Button
                           variant="primary"
+                          size="sm"
                           className="request-contact-btn"
                           onClick={() => handleContactStudent(item)}
                           disabled={isBusy || item.status !== 'OPEN'}
                         >
-                          <MessageSquare size={15} />
-                          {isBusy ? 'Connecting...' : 'Contact Student'}
+                          <MessageSquare size={15} aria-hidden="true" />
+                          <span>{isBusy ? 'Connecting...' : 'Contact Student'}</span>
                         </Button>
                         <Link to={`/requests/${item.id}`}>
-                          <Button variant="outline">Details</Button>
+                          <Button variant="outline" size="sm">
+                            Details
+                          </Button>
                         </Link>
                       </>
                     )}

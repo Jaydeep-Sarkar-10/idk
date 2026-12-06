@@ -7,13 +7,15 @@ import { useAuth } from '../../context/AuthContext';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import {
-  User,
+  ArrowLeft,
   Clock,
   MessageSquare,
   AlertCircle,
   Image as ImageIcon,
   Trash2,
   CheckCircle2,
+  Tag,
+  ShieldAlert,
 } from 'lucide-react';
 import './ProductDetails.css';
 
@@ -125,166 +127,202 @@ export default function ProductDetails() {
 
   if (loading) {
     return (
-      <div className="container" style={{ padding: '4rem 2rem' }}>
-        Loading...
+      <div className="container pdetails-page">
+        <div className="pdetails-grid">
+          <div className="skeleton" style={{ aspectRatio: '4 / 3', borderRadius: 'var(--radius-xl)' }} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+            <div className="skeleton" style={{ height: '24px', width: '30%' }} />
+            <div className="skeleton" style={{ height: '40px', width: '85%' }} />
+            <div className="skeleton" style={{ height: '48px', width: '45%' }} />
+            <div className="skeleton" style={{ height: '140px', width: '100%' }} />
+          </div>
+        </div>
       </div>
     );
   }
 
   if (loadError || !product) {
     return (
-      <div className="container" style={{ padding: '4rem 2rem', textAlign: 'center' }}>
-        <h2>Listing Unavailable</h2>
-        <p style={{ color: 'var(--color-text-muted)', margin: '0.75rem 0 1.5rem' }}>
-          {loadError || 'This listing could not be found.'}
-        </p>
-        <Link to="/marketplace">
-          <Button variant="primary">Back to Marketplace</Button>
-        </Link>
+      <div className="container pdetails-page">
+        <div className="empty-state">
+          <div className="empty-state-icon">
+            <ShieldAlert size={24} aria-hidden="true" />
+          </div>
+          <h1 className="empty-state-title">Listing Unavailable</h1>
+          <p className="empty-state-desc">
+            {loadError || 'This listing could not be found or is no longer active.'}
+          </p>
+          <Link to="/marketplace">
+            <Button variant="primary">Back to Marketplace</Button>
+          </Link>
+        </div>
       </div>
     );
   }
 
   const isOwner = Boolean(user && product.seller_id && user.id === product.seller_id);
+  const sellerDisplayName = product.seller_username || product.seller || 'Student';
+  const sellerInitial = sellerDisplayName.charAt(0).toUpperCase();
 
   return (
-    <div className="container pdetails">
-      <div className="pdetails-gallery">
-        {product.images && product.images.length > 0 ? (
-          <div className="gallery-scroll">
-            {product.images.map((img, i) => (
-              <img key={i} src={img} alt={`${product.title} ${i}`} className="gallery-img" />
-            ))}
-          </div>
-        ) : (
-          <div
-            style={{
-              aspectRatio: '4/3',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '0.75rem',
-              background: 'var(--color-bg-subtle)',
-              color: 'var(--color-text-light)',
-            }}
-          >
-            <ImageIcon size={48} />
-            <span style={{ fontSize: 'var(--font-size-sm)', fontWeight: 600 }}>
-              No photos added yet
-            </span>
-          </div>
-        )}
-      </div>
+    <div className="container pdetails-page">
+      <Link to="/marketplace" className="pdetails-back-link">
+        <ArrowLeft size={16} aria-hidden="true" />
+        <span>Back to Marketplace</span>
+      </Link>
 
-      <div className="pdetails-info-col">
-        <div className="pdetails-header">
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-            <Badge type={product.type.toLowerCase()}>{product.type}</Badge>
-            {product.status && product.status !== 'ACTIVE' && (
-              <Badge type="default">{product.status}</Badge>
+      <div className="pdetails-grid">
+        {/* Left: Product Visual */}
+        <div className="pdetails-media-col">
+          <div className="pdetails-gallery">
+            {product.images && product.images.length > 0 ? (
+              <div className="gallery-scroll">
+                {product.images.map((img, i) => (
+                  <img key={i} src={img} alt={`${product.title} ${i + 1}`} className="gallery-img" />
+                ))}
+              </div>
+            ) : (
+              <div className="pdetails-no-photo">
+                <div className="pdetails-no-photo-icon">
+                  <ImageIcon size={32} aria-hidden="true" />
+                </div>
+                <p className="pdetails-no-photo-title">No photos added</p>
+                <span className="pdetails-no-photo-sub">
+                  Photo uploads are not enabled for listings yet.
+                </span>
+              </div>
             )}
           </div>
-          <span className="pdetails-date">
-            <Clock size={14} /> {product.postedAt}
-          </span>
         </div>
 
-        <h1 className="pdetails-title">{product.title}</h1>
-        <div className="pdetails-price">
-          ₹{product.type === 'RENT' ? product.rentalPrice : product.price}
-          {product.type === 'RENT' && <span className="price-suffix">/day</span>}
-        </div>
-        {product.type === 'RENT' && (
-          <div className="pdetails-deposit">Security Deposit: ₹{product.deposit}</div>
-        )}
+        {/* Right: Information & Actions */}
+        <div className="pdetails-info-col">
+          <div className="pdetails-summary-card">
+            <div className="pdetails-meta-top">
+              <div className="pdetails-badges">
+                <Badge type={product.type.toLowerCase()}>{product.type}</Badge>
+                {product.status && product.status !== 'ACTIVE' && (
+                  <Badge type="default">{product.status}</Badge>
+                )}
+              </div>
+              <span className="pdetails-date">
+                <Clock size={14} aria-hidden="true" />
+                {product.postedAt}
+              </span>
+            </div>
 
-        <div className="pdetails-seller card">
-          <div className="seller-avatar">
-            <User size={24} />
-          </div>
-          <div className="seller-info">
-            <strong className="seller-name">{product.seller_username || product.seller}</strong>
-            <div className="seller-meta">Registered Student Seller</div>
-          </div>
-        </div>
+            <h1 className="pdetails-title">{product.title}</h1>
 
-        <div className="pdetails-desc card">
-          <h3>Description</h3>
-          <p>{product.description}</p>
-          <div className="desc-meta">
-            <strong>Category:</strong> {product.category}
-            <br />
-            <strong>Status:</strong> {product.status}
-          </div>
-        </div>
+            <div className="pdetails-price-row">
+              <span className="pdetails-price">
+                ₹
+                {Number(
+                  product.type === 'RENT' ? product.rentalPrice : product.price
+                ).toLocaleString('en-IN')}
+              </span>
+              {product.type === 'RENT' && <span className="price-suffix">/ day</span>}
+            </div>
 
-        {chatError && (
-          <div
-            style={{
-              background: '#fee2e2',
-              color: '#b91c1c',
-              padding: '0.75rem 1rem',
-              borderRadius: 'var(--radius-md)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              fontSize: 'var(--font-size-sm)',
-            }}
-          >
-            <AlertCircle size={16} />
-            <span>{chatError}</span>
-          </div>
-        )}
+            {product.type === 'RENT' && (
+              <div className="pdetails-deposit">
+                Security Deposit: ₹{Number(product.deposit).toLocaleString('en-IN')}
+              </div>
+            )}
 
-        <div className="pdetails-actions border-top">
-          {isOwner ? (
-            <>
-              <Button
-                variant="outline"
-                className="w-full btn-lg"
-                onClick={() =>
-                  handleMarkStatus(
-                    product.status === 'ACTIVE'
-                      ? product.type === 'RENT'
-                        ? 'RENTED'
-                        : 'SOLD'
-                      : 'ACTIVE'
-                  )
-                }
-                disabled={updatingStatus}
-              >
-                <CheckCircle2 size={18} style={{ marginRight: '0.5rem' }} />
-                {product.status === 'ACTIVE'
-                  ? `Mark as ${product.type === 'RENT' ? 'Rented' : 'Sold'}`
-                  : 'Reactivate Listing'}
-              </Button>
-              <Button
-                variant="outline"
-                className="btn-lg"
-                onClick={handleDeleteListing}
-                disabled={updatingStatus}
-                style={{ color: '#b91c1c', borderColor: '#fecaca' }}
-              >
-                <Trash2 size={18} />
-              </Button>
-            </>
-          ) : (
-            <>
+            <div className="pdetails-category-row">
+              <Tag size={14} aria-hidden="true" />
+              <span>{product.category}</span>
+            </div>
+          </div>
+
+          <section className="pdetails-section-card" aria-labelledby="pdetails-desc-heading">
+            <h2 id="pdetails-desc-heading" className="pdetails-section-title">
+              Description
+            </h2>
+            <p className="pdetails-desc-text">{product.description}</p>
+            <dl className="pdetails-specs">
+              <div className="pdetails-spec-row">
+                <dt>Category</dt>
+                <dd>{product.category}</dd>
+              </div>
+              <div className="pdetails-spec-row">
+                <dt>Listing Type</dt>
+                <dd>{product.type === 'RENT' ? 'Daily Rental' : 'For Sale'}</dd>
+              </div>
+              <div className="pdetails-spec-row">
+                <dt>Status</dt>
+                <dd>{product.status}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="pdetails-seller-card" aria-label="Seller information">
+            <div className="seller-avatar" aria-hidden="true">
+              {sellerInitial}
+            </div>
+            <div className="seller-info">
+              <span className="seller-eyebrow">Listed by</span>
+              <strong className="seller-name">{sellerDisplayName}</strong>
+              <span className="seller-meta">Registered student seller</span>
+            </div>
+          </section>
+
+          {chatError && (
+            <div className="alert alert-error" role="alert">
+              <AlertCircle size={16} aria-hidden="true" />
+              <span>{chatError}</span>
+            </div>
+          )}
+
+          <div className="pdetails-actions">
+            {isOwner ? (
+              <>
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="pdetails-primary-btn"
+                  onClick={() =>
+                    handleMarkStatus(
+                      product.status === 'ACTIVE'
+                        ? product.type === 'RENT'
+                          ? 'RENTED'
+                          : 'SOLD'
+                        : 'ACTIVE'
+                    )
+                  }
+                  disabled={updatingStatus}
+                >
+                  <CheckCircle2 size={18} aria-hidden="true" />
+                  <span>
+                    {product.status === 'ACTIVE'
+                      ? `Mark as ${product.type === 'RENT' ? 'Rented' : 'Sold'}`
+                      : 'Reactivate Listing'}
+                  </span>
+                </Button>
+                <Button
+                  variant="danger"
+                  size="lg"
+                  onClick={handleDeleteListing}
+                  disabled={updatingStatus}
+                  aria-label="Delete listing"
+                >
+                  <Trash2 size={18} aria-hidden="true" />
+                  <span>Delete</span>
+                </Button>
+              </>
+            ) : (
               <Button
                 variant="primary"
-                className="w-full btn-lg"
+                size="lg"
+                className="pdetails-primary-btn"
                 onClick={handleChatWithSeller}
                 disabled={loadingChat}
               >
-                <MessageSquare size={18} style={{ marginRight: '0.5rem' }} />
-                {loadingChat ? 'Connecting...' : 'Chat with Seller'}
+                <MessageSquare size={18} aria-hidden="true" />
+                <span>{loadingChat ? 'Connecting...' : 'Chat with Seller'}</span>
               </Button>
-              <Button variant="outline" className="btn-lg">
-                ♡ Save
-              </Button>
-            </>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </div>

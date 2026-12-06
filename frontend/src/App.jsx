@@ -18,18 +18,21 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <a href="#main-content" className="skip-link visually-hidden">
+          Skip to main content
+        </a>
         <Navbar />
-        <main>
+        <main id="main-content" tabIndex={-1}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/marketplace" element={<Marketplace />} />
             <Route path="/product/:id" element={<ProductDetails />} />
             <Route path="/requests" element={<Requests />} />
             <Route path="/requests/:id" element={<RequestDetails />} />
-            
+
             <Route path="/signup" element={<Signup />} />
             <Route path="/login" element={<Login />} />
-            
+
             <Route element={<ProtectedRoute />}>
               <Route path="/sell" element={<CreateListing />} />
               <Route path="/chat" element={<Chat />} />
