@@ -173,11 +173,69 @@ STATIC_URL = 'static/'
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
+_email_backend_env = os.environ.get(
+    'EMAIL_BACKEND',
+    'django.core.mail.backends.smtp.EmailBackend',
+).strip()
+_EMAIL_BACKEND_ALIASES = {
+    'smtp': 'django.core.mail.backends.smtp.EmailBackend',
+    'console': 'django.core.mail.backends.console.EmailBackend',
+    'locmem': 'django.core.mail.backends.locmem.EmailBackend',
 }
+_resolved_email_backend = _EMAIL_BACKEND_ALIASES.get(
+    _email_backend_env.lower(),
+    _email_backend_env,
+)
+
+_email_host = os.environ.get('EMAIL_HOST', 'smtp.gmail.com').strip()
+_email_port = int(os.environ.get('EMAIL_PORT', '587'))
+_email_use_tls = os.environ.get('EMAIL_USE_TLS', 'True').lower() in ('true', '1', 'yes')
+_email_use_ssl = os.environ.get('EMAIL_USE_SSL', 'False').lower() in ('true', '1', 'yes')
+_email_host_user = os.environ.get('EMAIL_HOST_USER', '').strip()
+_email_host_password = os.environ.get('EMAIL_HOST_PASSWORD', '').strip()
+_email_timeout = int(os.environ.get('EMAIL_TIMEOUT', '10'))
+
+if _resolved_email_backend == 'django.core.mail.backends.smtp.EmailBackend':
+    MAILERS = {
+        'default': {
+            'BACKEND': _resolved_email_backend,
+            'OPTIONS': {
+                'host': _email_host,
+                'port': _email_port,
+                'username': _email_host_user,
+                'password': _email_host_password,
+                'use_tls': _email_use_tls,
+                'use_ssl': _email_use_ssl,
+                'timeout': _email_timeout,
+            },
+        },
+    }
+else:
+    MAILERS = {
+        'default': {
+            'BACKEND': _resolved_email_backend,
+        },
+    }
+
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', '').strip() or (
+    f'Sasta OLX <{_email_host_user}>'
+    if _email_host_user
+    else 'Sasta OLX <noreply@sastaolx.local>'
+)
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+
+# University Student Email Verification & Rate Limits
+STUDENT_OTP_EXPIRY_SECONDS = int(os.environ.get('STUDENT_OTP_EXPIRY_SECONDS', '300'))
+STUDENT_OTP_RESEND_COOLDOWN_SECONDS = int(os.environ.get('STUDENT_OTP_RESEND_COOLDOWN_SECONDS', '60'))
+STUDENT_OTP_MAX_ATTEMPTS = int(os.environ.get('STUDENT_OTP_MAX_ATTEMPTS', '5'))
+STUDENT_OTP_MAX_PER_EMAIL_24H = int(os.environ.get('STUDENT_OTP_MAX_PER_EMAIL_24H', '5'))
+STUDENT_OTP_MAX_PER_USER_24H = int(os.environ.get('STUDENT_OTP_MAX_PER_USER_24H', '5'))
+STUDENT_OTP_MAX_PER_IP_24H = int(os.environ.get('STUDENT_OTP_MAX_PER_IP_24H', '20'))
+STUDENT_OTP_MAX_GLOBAL_24H = int(os.environ.get('STUDENT_OTP_MAX_GLOBAL_24H', '350'))
+STUDENT_OTP_VERIFY_THROTTLE_WINDOW_SECONDS = int(os.environ.get('STUDENT_OTP_VERIFY_THROTTLE_WINDOW_SECONDS', '900'))
+STUDENT_OTP_VERIFY_MAX_PER_USER_WINDOW = int(os.environ.get('STUDENT_OTP_VERIFY_MAX_PER_USER_WINDOW', '15'))
+STUDENT_OTP_VERIFY_MAX_PER_IP_WINDOW = int(os.environ.get('STUDENT_OTP_VERIFY_MAX_PER_IP_WINDOW', '30'))
+TRUST_X_FORWARDED_FOR = os.environ.get('TRUST_X_FORWARDED_FOR', 'False').lower() in ('true', '1', 'yes')
 
 AUTH_USER_MODEL = 'accounts.User'
 

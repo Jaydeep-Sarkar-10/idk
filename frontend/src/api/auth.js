@@ -93,5 +93,79 @@ export const authAPI = {
     });
     if (!res.ok) throw new Error('Session expired');
     return res.json();
+  },
+
+  async _requestWithAuth(path, options = {}) {
+    const doFetch = () => {
+      const token = localStorage.getItem('access_token');
+      return fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        headers: {
+          ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(options.headers || {}),
+        },
+        credentials: 'include',
+      });
+    };
+
+    let res = await doFetch();
+    if (res.status === 401 && localStorage.getItem('access_token')) {
+      try {
+        const refreshed = await this.refreshToken();
+        if (refreshed?.access) {
+          localStorage.setItem('access_token', refreshed.access);
+          res = await doFetch();
+        }
+      } catch {
+        // Fall through to error handling
+      }
+    }
+
+    const text = await res.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = { detail: text || 'Request failed.' };
+    }
+
+    if (!res.ok) {
+      const retryAfterHeader = res.headers.get('Retry-After');
+      const errObj = typeof data === 'object' && data !== null ? { ...data } : { detail: 'Request failed.' };
+      errObj.status = res.status;
+      if (retryAfterHeader && !errObj.retry_after) {
+        errObj.retry_after = parseInt(retryAfterHeader, 10);
+      }
+      throw errObj;
+    }
+
+    return data;
+  },
+
+  async getUniversities() {
+    const res = await fetch(`${API_BASE_URL}/universities/`, {
+      credentials: 'include',
+    });
+    if (!res.ok) throw new Error('Failed to load universities');
+    return res.json();
+  },
+
+  async getStudentStatus() {
+    return this._requestWithAuth('/student/status/', { method: 'GET' });
+  },
+
+  async sendStudentOtp(payload) {
+    return this._requestWithAuth('/student/send-otp/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async verifyStudentOtp(payload) {
+    return this._requestWithAuth('/student/verify-otp/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   }
 };

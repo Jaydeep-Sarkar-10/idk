@@ -22,7 +22,7 @@ import './ProductDetails.css';
 export default function ProductDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
 
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -64,6 +64,13 @@ export default function ProductDetails() {
       return;
     }
 
+    if (!user.is_student_verified) {
+      navigate(`/verify-student?next=${encodeURIComponent(`/product/${id}`)}`, {
+        state: { from: `/product/${id}` },
+      });
+      return;
+    }
+
     const sellerId = product?.seller_id;
     if (!sellerId) {
       setChatError('Seller information is unavailable for this listing.');
@@ -85,6 +92,13 @@ export default function ProductDetails() {
       });
       navigate(`/chat?conv=${conversation.id}`);
     } catch (err) {
+      if (err?.code === 'student_verification_required') {
+        await refreshUser();
+        navigate(`/verify-student?next=${encodeURIComponent(`/product/${id}`)}`, {
+          state: { from: `/product/${id}` },
+        });
+        return;
+      }
       console.error('Error starting conversation:', err);
       const msg =
         err?.other_user_id?.[0] ||
@@ -100,12 +114,25 @@ export default function ProductDetails() {
 
   const handleMarkStatus = async (newStatus) => {
     if (!product) return;
+    if (user && !user.is_student_verified) {
+      navigate(`/verify-student?next=${encodeURIComponent(`/product/${id}`)}`, {
+        state: { from: `/product/${id}` },
+      });
+      return;
+    }
     try {
       setUpdatingStatus(true);
       setChatError(null);
       const updated = await listingsAPI.updateListing(product.id, { status: newStatus });
       setProduct((prev) => ({ ...prev, status: updated.status }));
     } catch (err) {
+      if (err?.code === 'student_verification_required') {
+        await refreshUser();
+        navigate(`/verify-student?next=${encodeURIComponent(`/product/${id}`)}`, {
+          state: { from: `/product/${id}` },
+        });
+        return;
+      }
       setChatError(err?.detail || err?.error || 'Failed to update listing status.');
     } finally {
       setUpdatingStatus(false);
@@ -263,7 +290,9 @@ export default function ProductDetails() {
             <div className="seller-info">
               <span className="seller-eyebrow">Listed by</span>
               <strong className="seller-name">{sellerDisplayName}</strong>
-              <span className="seller-meta">Registered student seller</span>
+              <span className="seller-meta">
+                {product.seller_verified ? 'Verified University Student' : 'Registered student seller'}
+              </span>
             </div>
           </section>
 

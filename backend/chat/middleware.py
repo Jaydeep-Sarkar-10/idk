@@ -11,7 +11,7 @@ User = get_user_model()
 @database_sync_to_async
 def get_user_from_id(user_id):
     try:
-        return User.objects.get(id=user_id, is_active=True)
+        return User.objects.get(id=user_id, is_active=True, is_student_verified=True)
     except User.DoesNotExist:
         return AnonymousUser()
 

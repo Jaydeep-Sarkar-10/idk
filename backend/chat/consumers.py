@@ -1,8 +1,11 @@
 import time
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from channels.db import database_sync_to_async
+from django.contrib.auth import get_user_model
 from django.utils import timezone
 from .models import Conversation, Message
+
+User = get_user_model()
 
 
 class ChatConsumer(AsyncJsonWebsocketConsumer):
@@ -31,7 +34,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             await self.close(code=4000)
             return
 
-        # 3. Check conversation membership
+        # 3. Check conversation membership and DB-backed student verification
         is_member = await self._is_conversation_member(self.conversation_id, self.user.id)
         if not is_member:
             await self.close(code=4003)
@@ -99,9 +102,17 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             })
             return
 
-        # Save message in PostgreSQL
-        saved_msg = await self._save_message(self.conversation_id, self.user.id, clean_text)
-        if not saved_msg:
+        # Save message in PostgreSQL (re-checking active & verified status in DB)
+        status_flag, saved_msg = await self._save_message(self.conversation_id, self.user.id, clean_text)
+        if status_flag == 'not_verified':
+            await self.send_json({
+                'type': 'error',
+                'code': 'student_verification_required',
+                'error': 'Please verify your university email to continue.'
+            })
+            await self.close(code=4003)
+            return
+        if status_flag != 'ok' or not saved_msg:
             await self.send_json({
                 'type': 'error',
                 'error': 'Unable to save message. Conversation access denied or inactive.'
@@ -129,6 +140,13 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     @database_sync_to_async
     def _is_conversation_member(self, conversation_id, user_id):
         try:
+            is_verified = User.objects.filter(
+                id=user_id,
+                is_active=True,
+                is_student_verified=True,
+            ).exists()
+            if not is_verified:
+                return False
             conv = Conversation.objects.get(id=conversation_id)
             return conv.buyer_id == user_id or conv.seller_id == user_id
         except Conversation.DoesNotExist:
@@ -137,9 +155,17 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     @database_sync_to_async
     def _save_message(self, conversation_id, user_id, content):
         try:
+            is_verified = User.objects.filter(
+                id=user_id,
+                is_active=True,
+                is_student_verified=True,
+            ).exists()
+            if not is_verified:
+                return 'not_verified', None
+
             conv = Conversation.objects.get(id=conversation_id)
             if conv.buyer_id != user_id and conv.seller_id != user_id:
-                return None
+                return 'denied', None
 
             msg = Message.objects.create(
                 conversation=conv,
@@ -149,7 +175,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             conv.updated_at = timezone.now()
             conv.save(update_fields=['updated_at'])
 
-            return {
+            return 'ok', {
                 'id': msg.id,
                 'conversation_id': conv.id,
                 'sender_id': msg.sender_id,
@@ -159,4 +185,4 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 'created_at': msg.created_at.isoformat()
             }
         except Exception:
-            return None
+            return 'denied', None

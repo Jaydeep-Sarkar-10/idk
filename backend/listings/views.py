@@ -4,6 +4,7 @@ from django.db.models.functions import Coalesce
 from rest_framework import generics, permissions
 from rest_framework.exceptions import ValidationError, NotFound
 
+from accounts.permissions import IsVerifiedStudent
 from .models import Listing
 from .serializers import ListingSerializer
 from .permissions import IsSellerOrReadOnly
@@ -14,7 +15,7 @@ class ListingListCreateView(generics.ListCreateAPIView):
 
     def get_permissions(self):
         if self.request.method == 'POST':
-            return [permissions.IsAuthenticated()]
+            return [permissions.IsAuthenticated(), IsVerifiedStudent()]
         return [permissions.AllowAny()]
 
     def get_queryset(self):
@@ -90,7 +91,9 @@ class ListingDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_permissions(self):
         if self.request.method in permissions.SAFE_METHODS:
             return [permissions.AllowAny()]
-        return [permissions.IsAuthenticated(), IsSellerOrReadOnly()]
+        if self.request.method == 'DELETE':
+            return [permissions.IsAuthenticated(), IsSellerOrReadOnly()]
+        return [permissions.IsAuthenticated(), IsVerifiedStudent(), IsSellerOrReadOnly()]
 
     def get_object(self):
         obj = super().get_object()

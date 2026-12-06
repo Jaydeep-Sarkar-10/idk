@@ -1,12 +1,15 @@
 from decimal import Decimal
+from asgiref.sync import sync_to_async
 from django.test import TestCase, TransactionTestCase
 from django.contrib.auth import get_user_model
 from django.core.signing import TimestampSigner
 from django.core.cache import cache
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework import status
 from channels.testing import WebsocketCommunicator
 
+from accounts.models import University
 from config.asgi import application
 from chat.models import Conversation, Message
 from listings.models import Listing
@@ -14,26 +17,56 @@ from listings.models import Listing
 User = get_user_model()
 
 
+def verify_test_user(user, uni, uni_email):
+    user.university = uni
+    user.university_email = uni_email
+    user.is_student_verified = True
+    user.student_verified_at = timezone.now()
+    user.save()
+    return user
+
+
 class ChatRESTAPITests(TestCase):
     def setUp(self):
         self.client = APIClient()
-        self.user1 = User.objects.create_user(
-            email='user1@student.edu',
-            username='student1',
-            password='StrongPassword123!',
-            mobile_number='9876543210'
+        self.university, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={
+                'name': 'Chandigarh University',
+                'city': 'Mohali',
+                'state': 'Punjab',
+                'is_active': True,
+            },
         )
-        self.user2 = User.objects.create_user(
-            email='user2@student.edu',
-            username='student2',
-            password='StrongPassword123!',
-            mobile_number='9876543211'
+        self.user1 = verify_test_user(
+            User.objects.create_user(
+                email='user1@student.edu',
+                username='student1',
+                password='StrongPassword123!',
+                mobile_number='9876543210'
+            ),
+            self.university,
+            'chat1.test@cuchd.in',
         )
-        self.user3 = User.objects.create_user(
-            email='user3@student.edu',
-            username='student3',
-            password='StrongPassword123!',
-            mobile_number='9876543212'
+        self.user2 = verify_test_user(
+            User.objects.create_user(
+                email='user2@student.edu',
+                username='student2',
+                password='StrongPassword123!',
+                mobile_number='9876543211'
+            ),
+            self.university,
+            'chat2.test@cuchd.in',
+        )
+        self.user3 = verify_test_user(
+            User.objects.create_user(
+                email='user3@student.edu',
+                username='student3',
+                password='StrongPassword123!',
+                mobile_number='9876543212'
+            ),
+            self.university,
+            'chat3.test@cuchd.in',
         )
         self.listing_u2 = Listing.objects.create(
             seller=self.user2,
@@ -207,26 +240,81 @@ class ChatRESTAPITests(TestCase):
 
         self.assertEqual(cache.get(cache_key), self.user1.id)
 
+    def test_unverified_user_blocked_from_all_chat_rest_endpoints(self):
+        unverified = User.objects.create_user(
+            email='unverified_chat@gmail.com',
+            username='unverified_chatter',
+            password='StrongPassword123!',
+            mobile_number='9876543299'
+        )
+        self.client.force_authenticate(user=unverified)
+        for method, url in [
+            ('get', '/api/chat/conversations/'),
+            ('post', '/api/chat/conversations/'),
+            ('get', '/api/chat/conversations/999/'),
+            ('get', '/api/chat/conversations/999/messages/'),
+            ('post', '/api/chat/ws-ticket/'),
+        ]:
+            res = getattr(self.client, method)(url, {'listing_id': self.listing_u2.id}, format='json')
+            self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+            self.assertEqual(res.json().get('code'), 'student_verification_required')
+
+        # Verified buyer cannot start conversation with an unverified seller
+        self.client.force_authenticate(user=self.user1)
+        unverified_listing = Listing.objects.create(
+            seller=unverified,
+            title='Unverified Seller Book',
+            description='Desc',
+            category='Miscellaneous',
+            listing_type='SELL',
+            price=Decimal('150.00'),
+        )
+        res_other = self.client.post('/api/chat/conversations/', {
+            'listing_id': unverified_listing.id,
+        }, format='json')
+        self.assertEqual(res_other.status_code, status.HTTP_400_BAD_REQUEST)
+
 
 class ChatWebSocketTests(TransactionTestCase):
     def setUp(self):
-        self.user1 = User.objects.create_user(
-            email='ws_user1@student.edu',
-            username='ws_student1',
-            password='StrongPassword123!',
-            mobile_number='9876543220'
+        self.university, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={
+                'name': 'Chandigarh University',
+                'city': 'Mohali',
+                'state': 'Punjab',
+                'is_active': True,
+            },
         )
-        self.user2 = User.objects.create_user(
-            email='ws_user2@student.edu',
-            username='ws_student2',
-            password='StrongPassword123!',
-            mobile_number='9876543221'
+        self.user1 = verify_test_user(
+            User.objects.create_user(
+                email='ws_user1@student.edu',
+                username='ws_student1',
+                password='StrongPassword123!',
+                mobile_number='9876543220'
+            ),
+            self.university,
+            'ws1.test@cuchd.in',
         )
-        self.user3 = User.objects.create_user(
-            email='ws_user3@student.edu',
-            username='ws_student3',
-            password='StrongPassword123!',
-            mobile_number='9876543222'
+        self.user2 = verify_test_user(
+            User.objects.create_user(
+                email='ws_user2@student.edu',
+                username='ws_student2',
+                password='StrongPassword123!',
+                mobile_number='9876543221'
+            ),
+            self.university,
+            'ws2.test@cuchd.in',
+        )
+        self.user3 = verify_test_user(
+            User.objects.create_user(
+                email='ws_user3@student.edu',
+                username='ws_student3',
+                password='StrongPassword123!',
+                mobile_number='9876543222'
+            ),
+            self.university,
+            'ws3.test@cuchd.in',
         )
         self.listing = Listing.objects.create(
             seller=self.user2,
@@ -243,11 +331,14 @@ class ChatWebSocketTests(TransactionTestCase):
             listing_title=self.listing.title
         )
 
-    def _get_ticket_for_user(self, user):
+    def _get_ticket_for_user_sync(self, user):
         client = APIClient()
         client.force_authenticate(user=user)
         res = client.post('/api/chat/ws-ticket/')
         return res.json()['ticket']
+
+    async def _get_ticket_for_user(self, user):
+        return await sync_to_async(self._get_ticket_for_user_sync)(user)
 
     async def test_unauthorized_ws_without_ticket_is_rejected(self):
         communicator = WebsocketCommunicator(application, f"/ws/chat/{self.conv.id}/")
@@ -256,14 +347,14 @@ class ChatWebSocketTests(TransactionTestCase):
         self.assertEqual(close_code, 4001)
 
     async def test_unauthorized_user_outside_conversation_is_rejected(self):
-        ticket = self._get_ticket_for_user(self.user3)
+        ticket = await self._get_ticket_for_user(self.user3)
         communicator = WebsocketCommunicator(application, f"/ws/chat/{self.conv.id}/?ticket={ticket}")
         connected, close_code = await communicator.connect()
         self.assertFalse(connected)
         self.assertEqual(close_code, 4003)
 
     async def test_ticket_single_use_prevention(self):
-        ticket = self._get_ticket_for_user(self.user1)
+        ticket = await self._get_ticket_for_user(self.user1)
         communicator1 = WebsocketCommunicator(application, f"/ws/chat/{self.conv.id}/?ticket={ticket}")
         connected1, _ = await communicator1.connect()
         self.assertTrue(connected1)
@@ -275,8 +366,8 @@ class ChatWebSocketTests(TransactionTestCase):
         self.assertEqual(close_code2, 4001)
 
     async def test_successful_message_send_and_broadcast_and_persistence(self):
-        ticket1 = self._get_ticket_for_user(self.user1)
-        ticket2 = self._get_ticket_for_user(self.user2)
+        ticket1 = await self._get_ticket_for_user(self.user1)
+        ticket2 = await self._get_ticket_for_user(self.user2)
 
         comm1 = WebsocketCommunicator(application, f"/ws/chat/{self.conv.id}/?ticket={ticket1}")
         comm2 = WebsocketCommunicator(application, f"/ws/chat/{self.conv.id}/?ticket={ticket2}")
@@ -307,7 +398,7 @@ class ChatWebSocketTests(TransactionTestCase):
         self.assertEqual(msg.sender_id, self.user1.id)
 
     async def test_message_length_and_empty_validation(self):
-        ticket = self._get_ticket_for_user(self.user1)
+        ticket = await self._get_ticket_for_user(self.user1)
         comm = WebsocketCommunicator(application, f"/ws/chat/{self.conv.id}/?ticket={ticket}")
         connected, _ = await comm.connect()
         self.assertTrue(connected)
@@ -324,3 +415,36 @@ class ChatWebSocketTests(TransactionTestCase):
         self.assertIn('maximum length', err_res2['error'])
 
         await comm.disconnect()
+
+    async def test_ws_rejects_and_closes_when_student_verification_revoked(self):
+        from accounts.verification_service import revoke_student_verification
+
+        ticket = await self._get_ticket_for_user(self.user1)
+        comm = WebsocketCommunicator(application, f"/ws/chat/{self.conv.id}/?ticket={ticket}")
+        connected, _ = await comm.connect()
+        self.assertTrue(connected)
+
+        # Revoke student verification mid-session in PostgreSQL
+        await sync_to_async(revoke_student_verification)(self.user1)
+
+        await comm.send_json_to({'content': 'Trying after revocation'})
+        err_res = await comm.receive_json_from()
+        self.assertEqual(err_res['type'], 'error')
+        self.assertEqual(err_res.get('code'), 'student_verification_required')
+
+        close_msg = await comm.receive_output()
+        self.assertEqual(close_msg['type'], 'websocket.close')
+        self.assertEqual(close_msg['code'], 4003)
+
+        # Subsequent connect attempt with a valid ticket signed earlier also rejected by middleware
+        client_ticket = await sync_to_async(
+            lambda: TimestampSigner(salt='ws-chat-ticket').sign_object({
+                'user_id': self.user1.id,
+                'nonce': 'revokednonce123',
+            })
+        )()
+        await sync_to_async(cache.set)('ws_ticket_revokednonce123', self.user1.id, timeout=60)
+        comm2 = WebsocketCommunicator(application, f"/ws/chat/{self.conv.id}/?ticket={client_ticket}")
+        connected2, close_code2 = await comm2.connect()
+        self.assertFalse(connected2)
+        self.assertEqual(close_code2, 4001)

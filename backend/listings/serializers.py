@@ -6,6 +6,7 @@ from .models import Listing
 class ListingSerializer(serializers.ModelSerializer):
     seller_id = serializers.IntegerField(source='seller.id', read_only=True)
     seller_username = serializers.CharField(source='seller.username', read_only=True)
+    seller_verified = serializers.BooleanField(source='seller.is_student_verified', read_only=True)
 
     class Meta:
         model = Listing
@@ -13,6 +14,7 @@ class ListingSerializer(serializers.ModelSerializer):
             'id',
             'seller_id',
             'seller_username',
+            'seller_verified',
             'title',
             'description',
             'category',
@@ -24,7 +26,7 @@ class ListingSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
         )
-        read_only_fields = ('id', 'seller_id', 'seller_username', 'created_at', 'updated_at')
+        read_only_fields = ('id', 'seller_id', 'seller_username', 'seller_verified', 'created_at', 'updated_at')
 
     def validate_title(self, value):
         cleaned = value.strip() if value else ''

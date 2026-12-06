@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from rest_framework import status, generics, permissions
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -7,7 +9,23 @@ from rest_framework_simplejwt.views import TokenRefreshView
 from django.contrib.auth import authenticate, get_user_model
 from django.conf import settings
 from django.db.models import Q
-from .serializers import SignupSerializer, UserSerializer
+from django.utils import timezone
+from .models import StudentVerificationChallenge, University
+from .serializers import (
+    SendOTPSerializer,
+    SignupSerializer,
+    UniversitySerializer,
+    UniversitySummarySerializer,
+    UserSerializer,
+    VerifyOTPSerializer,
+)
+from .verification_service import (
+    OTPRateLimitError,
+    VerificationError,
+    get_client_ip,
+    issue_verification_otp,
+    verify_student_otp,
+)
 
 User = get_user_model()
 
@@ -57,7 +75,11 @@ class LoginView(APIView):
             return Response({'error': 'Please provide both identifier and password.'}, status=status.HTTP_400_BAD_REQUEST)
 
         # Allow login by email or mobile number
-        user = User.objects.filter(Q(email__iexact=identifier) | Q(mobile_number=identifier)).first()
+        user = (
+            User.objects.select_related('university')
+            .filter(Q(email__iexact=identifier) | Q(mobile_number=identifier))
+            .first()
+        )
 
         if user and user.check_password(password):
             if not user.is_active:
@@ -92,7 +114,7 @@ class MeView(generics.RetrieveUpdateAPIView):
     serializer_class = UserSerializer
 
     def get_object(self):
-        return self.request.user
+        return User.objects.select_related('university').get(pk=self.request.user.pk)
 
 
 class CustomTokenRefreshView(TokenRefreshView):
@@ -147,11 +169,11 @@ class GoogleLoginView(APIView):
             return Response({'error': 'Token does not contain required user information.'}, status=status.HTTP_401_UNAUTHORIZED)
             
         # 1. Try finding by firebase_uid
-        user = User.objects.filter(firebase_uid=firebase_uid).first()
+        user = User.objects.select_related('university').filter(firebase_uid=firebase_uid).first()
         
         # 2. Try finding by email
         if not user:
-            user = User.objects.filter(email__iexact=email).first()
+            user = User.objects.select_related('university').filter(email__iexact=email).first()
             if user:
                 # Link existing user
                 user.firebase_uid = firebase_uid
@@ -186,3 +208,134 @@ class GoogleLoginView(APIView):
         response = Response({'user': user_data, 'access': tokens['access']}, status=status.HTTP_200_OK)
         set_jwt_cookies(response, tokens['refresh'])
         return response
+
+
+def _verification_error_response(exc):
+    payload = {
+        'error': exc.message,
+        'detail': exc.message,
+        'code': exc.code,
+    }
+    if exc.retry_after is not None:
+        payload['retry_after'] = exc.retry_after
+    response = Response(payload, status=exc.status_code)
+    if isinstance(exc, OTPRateLimitError) and exc.retry_after is not None:
+        response['Retry-After'] = str(exc.retry_after)
+    return response
+
+
+class UniversityListView(generics.ListAPIView):
+    permission_classes = (permissions.AllowAny,)
+    serializer_class = UniversitySerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        return (
+            University.objects.filter(is_active=True)
+            .prefetch_related('email_domains')
+            .order_by('name')
+        )
+
+
+class SendStudentOTPView(APIView):
+    permission_classes = (permissions.IsAuthenticated,)
+
+    def post(self, request):
+        serializer = SendOTPSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            result = issue_verification_otp(
+                user=request.user,
+                university_id=serializer.validated_data['university_id'],
+                raw_email=serializer.validated_data['university_email'],
+                client_ip=get_client_ip(request),
+            )
+        except VerificationError as exc:
+            return _verification_error_response(exc)
+
+        return Response(
+            {
+                'detail': 'Verification code sent to your university email.',
+                'expires_in': result['expires_in'],
+                'resend_after': result['resend_after'],
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class VerifyStudentOTPView(APIView):
+    permission_classes = (permissions.IsAuthenticated,)
+
+    def post(self, request):
+        serializer = VerifyOTPSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            verified_user = verify_student_otp(
+                user=request.user,
+                raw_email=serializer.validated_data['university_email'],
+                raw_otp=serializer.validated_data['otp'],
+                client_ip=get_client_ip(request),
+            )
+        except VerificationError as exc:
+            return _verification_error_response(exc)
+
+        verified_user = User.objects.select_related('university').get(pk=verified_user.pk)
+        return Response(
+            {
+                'detail': 'University email verified successfully.',
+                'user': UserSerializer(verified_user).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class StudentVerificationStatusView(APIView):
+    permission_classes = (permissions.IsAuthenticated,)
+
+    def get(self, request):
+        user = User.objects.select_related('university').get(pk=request.user.pk)
+        now = timezone.now()
+        cooldown_seconds = getattr(settings, 'STUDENT_OTP_RESEND_COOLDOWN_SECONDS', 60)
+
+        active_challenge_data = None
+        if not user.is_student_verified:
+            challenge = (
+                StudentVerificationChallenge.objects.select_related('university')
+                .filter(
+                    user=user,
+                    consumed_at__isnull=True,
+                    invalidated_at__isnull=True,
+                    expires_at__gt=now,
+                    delivery_status=StudentVerificationChallenge.DeliveryStatus.SENT,
+                )
+                .order_by('-created_at')
+                .first()
+            )
+            if challenge and challenge.attempts < challenge.max_attempts:
+                resend_at = challenge.created_at + timedelta(seconds=cooldown_seconds)
+                active_challenge_data = {
+                    'university_id': challenge.university_id,
+                    'university_name': challenge.university.name,
+                    'university_email': challenge.email,
+                    'expires_at': challenge.expires_at,
+                    'attempts': challenge.attempts,
+                    'max_attempts': challenge.max_attempts,
+                    'resend_available_at': resend_at,
+                }
+
+        return Response(
+            {
+                'is_student_verified': user.is_student_verified,
+                'student_verified_at': user.student_verified_at,
+                'university': (
+                    UniversitySummarySerializer(user.university).data
+                    if user.university
+                    else None
+                ),
+                'university_email': user.university_email,
+                'active_challenge': active_challenge_data,
+            },
+            status=status.HTTP_200_OK,
+        )

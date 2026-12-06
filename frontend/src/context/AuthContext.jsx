@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authAPI } from '../api/auth';
 
 const AuthContext = createContext(null);
@@ -56,8 +56,34 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const refreshUser = useCallback(async () => {
+    const token = localStorage.getItem('access_token');
+    if (!token) {
+      setUser(null);
+      return null;
+    }
+    try {
+      const userData = await authAPI.getMe(token);
+      setUser(userData);
+      return userData;
+    } catch {
+      try {
+        const refreshed = await authAPI.refreshToken();
+        if (refreshed?.access) {
+          localStorage.setItem('access_token', refreshed.access);
+          const userData = await authAPI.getMe(refreshed.access);
+          setUser(userData);
+          return userData;
+        }
+      } catch {
+        // Ignore refresh failures here
+      }
+      return null;
+    }
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, setUser, login, googleLogin, signup, logout, loading }}>
+    <AuthContext.Provider value={{ user, setUser, refreshUser, login, googleLogin, signup, logout, loading }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { chatAPI } from '../../api/chat';
 import { Button } from '../../components/common/Button';
@@ -19,7 +19,8 @@ import {
 import './Chat.css';
 
 export default function Chat() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [conversations, setConversations] = useState([]);
@@ -94,13 +95,18 @@ export default function Chat() {
           }
         }
       } catch (err) {
+        if (err?.code === 'student_verification_required') {
+          await refreshUser();
+          navigate('/verify-student?next=/chat', { replace: true });
+          return;
+        }
         console.error('Failed to load conversations:', err);
         setErrorConversations(err.detail || err.error || 'Failed to load conversations.');
       } finally {
         setLoadingConversations(false);
       }
     },
-    [searchParams]
+    [searchParams, refreshUser, navigate]
   );
 
   useEffect(() => {
@@ -212,6 +218,11 @@ export default function Chat() {
               );
             } else if (data.type === 'error') {
               console.warn('WebSocket message error:', data.error);
+              if (data.code === 'student_verification_required') {
+                refreshUser().then(() => {
+                  navigate('/verify-student?next=/chat', { replace: true });
+                });
+              }
             }
           } catch (e) {
             console.error('Failed to parse WebSocket message:', e);
@@ -226,7 +237,16 @@ export default function Chat() {
           if (isCancelled) return;
           setWsStatus('disconnected');
 
-          if (event.code !== 1000 && event.code !== 4001 && event.code !== 4003) {
+          if (event.code === 4003) {
+            refreshUser().then((fresh) => {
+              if (fresh && !fresh.is_student_verified) {
+                navigate('/verify-student?next=/chat', { replace: true });
+              }
+            });
+            return;
+          }
+
+          if (event.code !== 1000 && event.code !== 4001) {
             const attempts = reconnectAttemptsRef.current;
             const delay = Math.min(1000 * Math.pow(2, attempts), 10000);
             reconnectAttemptsRef.current += 1;
@@ -238,6 +258,11 @@ export default function Chat() {
         };
       } catch (err) {
         if (isCancelled) return;
+        if (err?.code === 'student_verification_required') {
+          await refreshUser();
+          navigate('/verify-student?next=/chat', { replace: true });
+          return;
+        }
         console.error('Failed to obtain WebSocket ticket:', err);
         setWsStatus('disconnected');
       }
@@ -256,7 +281,7 @@ export default function Chat() {
       }
       setWsStatus('disconnected');
     };
-  }, [activeConvId]);
+  }, [activeConvId, refreshUser, navigate]);
 
   const handleSendMessage = (e) => {
     if (e) e.preventDefault();

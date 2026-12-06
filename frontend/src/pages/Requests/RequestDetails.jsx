@@ -25,7 +25,7 @@ import './Requests.css';
 export default function RequestDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
 
   const [requestItem, setRequestItem] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -64,6 +64,12 @@ export default function RequestDetails() {
       navigate('/login', { state: { from: `/requests/${id}` } });
       return;
     }
+    if (!user.is_student_verified) {
+      navigate(`/verify-student?next=${encodeURIComponent(`/requests/${id}`)}`, {
+        state: { from: `/requests/${id}` },
+      });
+      return;
+    }
     if (user.id === requestItem.user_id) {
       setError('You cannot contact yourself on your own request.');
       return;
@@ -77,6 +83,13 @@ export default function RequestDetails() {
       });
       navigate(`/chat?conv=${conversation.id}`);
     } catch (err) {
+      if (err?.code === 'student_verification_required') {
+        await refreshUser();
+        navigate(`/verify-student?next=${encodeURIComponent(`/requests/${id}`)}`, {
+          state: { from: `/requests/${id}` },
+        });
+        return;
+      }
       const msg =
         err?.other_user_id?.[0] ||
         err?.request_id?.[0] ||
@@ -91,12 +104,25 @@ export default function RequestDetails() {
 
   const handleStatusUpdate = async (newStatus) => {
     if (!requestItem) return;
+    if (user && !user.is_student_verified) {
+      navigate(`/verify-student?next=${encodeURIComponent(`/requests/${id}`)}`, {
+        state: { from: `/requests/${id}` },
+      });
+      return;
+    }
     try {
       setActionBusy(true);
       setError('');
       const updated = await requestsAPI.updateRequest(requestItem.id, { status: newStatus });
       setRequestItem(updated);
     } catch (err) {
+      if (err?.code === 'student_verification_required') {
+        await refreshUser();
+        navigate(`/verify-student?next=${encodeURIComponent(`/requests/${id}`)}`, {
+          state: { from: `/requests/${id}` },
+        });
+        return;
+      }
       setError(err?.detail || err?.error || 'Failed to update status.');
     } finally {
       setActionBusy(false);

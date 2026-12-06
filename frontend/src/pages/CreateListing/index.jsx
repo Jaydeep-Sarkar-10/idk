@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { Button } from '../../components/common/Button';
 import { categories } from '../../data/categories';
 import { listingsAPI } from '../../api/listings';
@@ -33,6 +34,7 @@ const extractErrorMessage = (err) => {
 
 export default function CreateListing() {
   const navigate = useNavigate();
+  const { refreshUser } = useAuth();
 
   const [step, setStep] = useState(1);
   const [type, setType] = useState('SELL');
@@ -113,6 +115,11 @@ export default function CreateListing() {
         navigate(`/product/${created.id}`);
       }, 600);
     } catch (err) {
+      if (err?.code === 'student_verification_required') {
+        await refreshUser();
+        navigate('/verify-student?next=/sell', { state: { from: '/sell' } });
+        return;
+      }
       setError(extractErrorMessage(err));
     } finally {
       setSubmitting(false);

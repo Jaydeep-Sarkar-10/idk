@@ -29,7 +29,7 @@ import './Requests.css';
 const SKELETON_COUNT = 6;
 
 export default function Requests() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState('browse');
@@ -113,6 +113,10 @@ export default function Requests() {
       navigate('/login', { state: { from: '/requests' } });
       return;
     }
+    if (!user.is_student_verified) {
+      navigate('/verify-student?next=/requests', { state: { from: '/requests' } });
+      return;
+    }
     setEditingRequest(null);
     setShowModal(true);
   };
@@ -144,6 +148,10 @@ export default function Requests() {
       navigate('/login', { state: { from: '/requests' } });
       return;
     }
+    if (!user.is_student_verified) {
+      navigate('/verify-student?next=/requests', { state: { from: '/requests' } });
+      return;
+    }
     if (user.id === reqItem.user_id) {
       setError('You cannot contact yourself on your own request.');
       return;
@@ -157,6 +165,11 @@ export default function Requests() {
       });
       navigate(`/chat?conv=${conversation.id}`);
     } catch (err) {
+      if (err?.code === 'student_verification_required') {
+        await refreshUser();
+        navigate('/verify-student?next=/requests', { state: { from: '/requests' } });
+        return;
+      }
       const msg =
         err?.other_user_id?.[0] ||
         err?.request_id?.[0] ||
@@ -170,6 +183,10 @@ export default function Requests() {
   };
 
   const handleStatusUpdate = async (reqItem, newStatus) => {
+    if (user && !user.is_student_verified) {
+      navigate('/verify-student?next=/requests', { state: { from: '/requests' } });
+      return;
+    }
     try {
       setBusyRequestId(reqItem.id);
       setError('');
@@ -181,6 +198,11 @@ export default function Requests() {
         fetchMyRequests();
       }
     } catch (err) {
+      if (err?.code === 'student_verification_required') {
+        await refreshUser();
+        navigate('/verify-student?next=/requests', { state: { from: '/requests' } });
+        return;
+      }
       setError(err?.detail || err?.error || 'Failed to update request status.');
     } finally {
       setBusyRequestId(null);

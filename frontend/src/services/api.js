@@ -42,6 +42,7 @@ export const mapListingToProduct = (listing) => {
     seller_id: listing.seller_id,
     seller: listing.seller_username,
     seller_username: listing.seller_username,
+    seller_verified: Boolean(listing.seller_verified),
     images: Array.isArray(listing.images) ? listing.images : [],
     campus: 'Campus Marketplace',
     postedAt: formatRelativeTime(listing.created_at),

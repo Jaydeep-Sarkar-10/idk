@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { X, AlertCircle } from 'lucide-react';
 import { Button } from '../../components/common/Button';
 import { categories } from '../../data/categories';
 import { requestsAPI } from '../../api/requests';
+import { useAuth } from '../../context/AuthContext';
 
 const extractErrorMessage = (err) => {
   if (!err) return 'Failed to save request. Please try again.';
@@ -26,6 +28,8 @@ const extractErrorMessage = (err) => {
 export default function RequestFormModal({ initialRequest = null, onClose, onSaved }) {
   const isEditing = Boolean(initialRequest);
   const dialogRef = useRef(null);
+  const navigate = useNavigate();
+  const { refreshUser } = useAuth();
 
   const [title, setTitle] = useState(initialRequest?.title || '');
   const [category, setCategory] = useState(initialRequest?.category || '');
@@ -109,6 +113,12 @@ export default function RequestFormModal({ initialRequest = null, onClose, onSav
         : await requestsAPI.createRequest(payload);
       onSaved(saved);
     } catch (err) {
+      if (err?.code === 'student_verification_required') {
+        await refreshUser();
+        onClose();
+        navigate('/verify-student?next=/requests', { state: { from: '/requests' } });
+        return;
+      }
       setError(extractErrorMessage(err));
     } finally {
       setSubmitting(false);

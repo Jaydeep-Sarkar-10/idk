@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.exceptions import PermissionDenied, NotFound
 
+from accounts.permissions import IsVerifiedStudent
 from .models import Conversation, Message
 from .serializers import (
     ConversationListSerializer,
@@ -23,7 +24,7 @@ class StandardResultsSetPagination(PageNumberPagination):
 
 
 class ConversationListCreateView(generics.ListCreateAPIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsVerifiedStudent]
 
     def get_serializer_class(self):
         if self.request.method == 'POST':
@@ -47,7 +48,7 @@ class ConversationListCreateView(generics.ListCreateAPIView):
 
 
 class ConversationDetailView(generics.RetrieveAPIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsVerifiedStudent]
     serializer_class = ConversationListSerializer
 
     def get_object(self):
@@ -65,7 +66,7 @@ class ConversationDetailView(generics.RetrieveAPIView):
 
 
 class MessageListView(generics.ListAPIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsVerifiedStudent]
     serializer_class = MessageSerializer
     pagination_class = StandardResultsSetPagination
 
@@ -97,7 +98,7 @@ class WsTicketView(APIView):
     Generates a single-use, short-lived cryptographic ticket for WebSocket authentication.
     Does not expose raw JWT tokens in WebSocket URLs or access logs.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsVerifiedStudent]
 
     def post(self, request, *args, **kwargs):
         user = request.user

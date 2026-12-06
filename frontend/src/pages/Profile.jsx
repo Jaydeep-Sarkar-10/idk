@@ -1,14 +1,19 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { authAPI } from '../api/auth';
 import { Button } from '../components/common/Button';
-import { AlertCircle, CheckCircle2, LogOut, Edit3 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, LogOut, Edit3, ShieldCheck, GraduationCap } from 'lucide-react';
 import './Auth.css';
 
 const Profile = () => {
-  const { user, setUser, logout } = useAuth();
+  const { user, setUser, refreshUser, logout } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    refreshUser();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [isEditingMobile, setIsEditingMobile] = useState(!user?.mobile_number);
   const [mobileNumber, setMobileNumber] = useState(user?.mobile_number || '');
@@ -164,6 +169,63 @@ const Profile = () => {
               <div className="profile-label">Student User ID</div>
               <div className="profile-value">#{user.id}</div>
             </div>
+
+            <div className="profile-field profile-field-full">
+              <div className="profile-verification-banner">
+                <div>
+                  <div className="profile-label">Campus Verification Status</div>
+                  {user.is_student_verified ? (
+                    <span className="profile-verify-badge verified">
+                      <ShieldCheck size={14} aria-hidden="true" />
+                      <span>University Email Verified</span>
+                    </span>
+                  ) : (
+                    <span className="profile-verify-badge pending">
+                      <GraduationCap size={14} aria-hidden="true" />
+                      <span>Verification Required</span>
+                    </span>
+                  )}
+                </div>
+
+                {!user.is_student_verified && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => navigate('/verify-student?next=/profile')}
+                  >
+                    <GraduationCap size={15} aria-hidden="true" />
+                    <span>Verify University Email</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className="profile-field">
+              <div className="profile-label">University</div>
+              <div className="profile-value">
+                {user.university?.name || 'Not verified yet'}
+              </div>
+            </div>
+
+            <div className="profile-field">
+              <div className="profile-label">Verified University Email</div>
+              <div className="profile-value">
+                {user.university_email || 'Not verified yet'}
+              </div>
+            </div>
+
+            {user.is_student_verified && user.student_verified_at && (
+              <div className="profile-field profile-field-full">
+                <div className="profile-label">Verified On</div>
+                <div className="profile-value">
+                  {new Date(user.student_verified_at).toLocaleDateString([], {
+                    year: 'numeric',
+                    month: 'short',
+                    day: 'numeric',
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

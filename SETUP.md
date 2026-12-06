@@ -735,30 +735,145 @@ VITE_WS_BASE_URL=ws://localhost:8000
 
 ---
 
+# 24. Gmail SMTP Email Configuration
+
+Sasta OLX uses Django's `MAILERS` configuration (`django.core.mail.backends.smtp.EmailBackend`) to deliver transactional emails over Gmail SMTP as the foundation for Chandigarh University student email verification.
+
+### 24.1 Creating a Dedicated Gmail Account & Enabling 2-Step Verification
+
+1. Create or choose a dedicated Gmail account for the project (do not use a personal inbox).
+2. Open your Google Account **Security** settings (`https://myaccount.google.com/security`).
+3. Turn on **2-Step Verification** (Google App Passwords cannot be created without 2-Step Verification enabled).
+
+### 24.2 Generating a Google App Password
+
+1. In your Google Account **Security** settings, open **App passwords** (under *How you sign in to Google* -> *2-Step Verification*).
+2. Enter an application name such as `Sasta OLX Django` and click **Create**.
+3. Copy the generated 16-character App Password (spaces are optional; store it without spaces in `.env`).
+4. **Never** commit the App Password or paste it into source files, logs, or screenshots.
+
+### 24.3 Required Environment Variables (`backend/.env`)
+
+Add your project Gmail address and 16-character App Password to `backend/.env`:
+
+```env
+EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+EMAIL_HOST=smtp.gmail.com
+EMAIL_PORT=587
+EMAIL_USE_TLS=True
+EMAIL_HOST_USER=your_project_gmail@gmail.com
+EMAIL_HOST_PASSWORD=your_16_char_app_password
+EMAIL_TIMEOUT=10
+```
+
+> **Local Console Mode (Optional):** To log emails to the Django console instead of sending real emails during offline local development, set `EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend`. Automated Django tests automatically use Django's in-memory `locmem` outbox and never send real emails.
+
+### 24.4 Testing SMTP Delivery with `sendtestemail`
+
+From the `backend/` directory, run:
+
+```powershell
+.\venv\Scripts\python.exe manage.py sendtestemail YOUR_STUDENT_EMAIL@cuchd.in
+```
+
+Replace `YOUR_STUDENT_EMAIL@cuchd.in` with your actual Chandigarh University email address, then check your inbox (and Junk/Spam folder) to confirm:
+- Successful SMTP authentication and TLS handshake with `smtp.gmail.com:587`.
+- Successful email submission with sender display name `Sasta OLX`.
+- Acceptance by the `@cuchd.in` mail server.
+
+### 24.5 Common SMTP Errors & Troubleshooting
+
+* **`535 5.7.8 Username and Password not accepted`**: Confirm `EMAIL_HOST_USER` is the full Gmail address, 2-Step Verification is enabled, and `EMAIL_HOST_PASSWORD` is the 16-character App Password (not your normal Gmail login password).
+* **`530 5.7.0 Authentication Required`**: `EMAIL_HOST_USER` or `EMAIL_HOST_PASSWORD` is empty in `backend/.env`.
+* **`TimeoutError` / Connection timed out**: Port `587` outbound traffic may be blocked by a campus/corporate firewall or VPN; check network connectivity or firewall rules.
+* **Email lands in Spam or is rejected by `@cuchd.in`**: Verify `DEFAULT_FROM_EMAIL` matches the authenticated `EMAIL_HOST_USER`, check the Spam/Junk folder, and avoid sending repeated test bursts.
+
+### 24.6 Gmail Sending Limitations & Security Precautions
+
+* Standard Gmail accounts have strict daily sending quotas (typically ~500 emails/day for standard `@gmail.com` accounts) and temporary lockouts on burst traffic or repeated failed logins.
+* Do not configure automatic retry loops on failed deliveries.
+* Never commit `backend/.env` or `backend/firebase-adminsdk.json` to Git; verify with `git status` before committing.
+
+---
+
+# 25. University Student Email Verification System
+
+Sasta OLX enforces verified student status before allowing users to create/edit marketplace listings, create/edit Campus Requests, or participate in real-time chat. Public browsing remains accessible without forcing authentication or exposing any user's university email.
+
+### 25.1 Architecture & Database Models
+
+* **`University`** (`accounts.University`): Stores `name`, `slug`, `city`, `state`, `is_active`, and timestamps. Seeded idempotently with **Chandigarh University** (`slug='chandigarh-university'`, `Mohali`, `Punjab`).
+* **`UniversityEmailDomain`** (`accounts.UniversityEmailDomain`): Links normalized lowercase email domains (e.g., `cuchd.in`) to a `University` with a case-insensitive unique constraint on `Lower('domain')`.
+* **`User` extensions** (`accounts.User`): Adds `university` (nullable FK), `university_email` (nullable, case-insensitively unique), `is_student_verified` (boolean, default `False`), and `student_verified_at` (nullable timestamp), guarded by a PostgreSQL check constraint ensuring verified users always have a linked `university`, `university_email`, and timestamp.
+* **`StudentVerificationChallenge`** (`accounts.StudentVerificationChallenge`): Stores PBKDF2-hashed 6-digit OTPs bound to `user.pk:email:otp`, expiration (`expires_at`), attempt counter (`attempts <= max_attempts`), consumption/invalidation timestamps, delivery status (`PENDING`/`SENT`/`FAILED`), and `request_ip`.
+* **`VerificationQuotaLock` & `VerificationAttemptLog`**: PostgreSQL row-level locking and rolling-window attempt logs ensuring multi-process rate-limit consistency without holding DB locks during Gmail SMTP network I/O.
+
+### 25.2 OTP Security Lifecycle & Rate Limits
+
+1. Only active universities and active exact email domains are accepted (no subdomain bypasses).
+2. Signup, password login, and Firebase Google login **never** auto-verify a user—even when signing up with an `@cuchd.in` address.
+3. Resending issues a fresh OTP and invalidates any previous active challenge for that user.
+4. Verification increments and commits failed attempt counts atomically (`max 5` attempts per challenge) and enforces single-use consumption + cross-user isolation.
+5. **Default PostgreSQL Rolling-Window Limits** (configurable in `backend/.env`):
+   * `STUDENT_OTP_EXPIRY_SECONDS=300` (5 minutes)
+   * `STUDENT_OTP_RESEND_COOLDOWN_SECONDS=60` (60 seconds between sends; returns HTTP `429` + `Retry-After`)
+   * `STUDENT_OTP_MAX_ATTEMPTS=5`
+   * `STUDENT_OTP_MAX_PER_EMAIL_24H=5`
+   * `STUDENT_OTP_MAX_PER_USER_24H=5`
+   * `STUDENT_OTP_MAX_PER_IP_24H=20`
+   * `STUDENT_OTP_MAX_GLOBAL_24H=350` (protects Gmail SMTP daily sender quota)
+   * `STUDENT_OTP_VERIFY_THROTTLE_WINDOW_SECONDS=900` (15-minute window: max `15`/user, `30`/IP)
+   * `TRUST_X_FORWARDED_FOR=False` (set `True` only behind a trusted reverse proxy)
+
+### 25.3 Student Verification API Endpoints
+
+* `GET /api/accounts/universities/` — List active universities and their allowed email domains.
+* `POST /api/accounts/student/send-otp/` — Authenticated endpoint taking `{university_id, university_email}` to validate domain/uniqueness, enforce cooldown & rate limits, and dispatch the branded email via Gmail SMTP.
+* `POST /api/accounts/student/verify-otp/` — Authenticated endpoint taking `{university_email, otp}` to verify the 6-digit code and mark the user verified.
+* `GET /api/accounts/student/status/` — Authenticated endpoint returning verification state and non-sensitive active challenge countdown metadata (never exposes `otp` or `otp_hash`).
+
+### 25.4 Feature Access & WebSocket Enforcement
+
+* **`IsVerifiedStudent` DRF Permission**: Re-checks `is_active=True` and `is_student_verified=True` directly from PostgreSQL and returns HTTP `403` with `code="student_verification_required"`.
+* **Protected Backend Actions**: Creating or editing Listings (`POST`/`PATCH`/`PUT`), creating or editing Campus Requests (`POST`/`PATCH`/`PUT`), all Chat REST endpoints (including `POST /api/chat/ws-ticket/`), and initiating conversations with unverified counterparties.
+* **Owner Safety Preserved**: Unverified owners retain read access to `my-listings` / `my-requests` and `DELETE` access on items they already own.
+* **WebSocket Enforcement**: `TicketAuthMiddleware`, `ChatConsumer.connect`, and `ChatConsumer.receive_json` verify active student status from PostgreSQL; revoking verification immediately blocks new connections and closes active chat sockets with WebSocket close code `4003`.
+
+### 25.5 Admin Management & Expanding to Additional Universities
+
+* Open Django Admin (`/admin/`) to manage `Universities`, inline `UniversityEmailDomains`, and read-only `StudentVerificationChallenges` (`otp_hash` is excluded and hidden).
+* To revoke a student's verified status safely, select the user(s) in **Users** and run the **`Revoke student university verification for selected users`** admin action.
+* To onboard a new Indian university without code changes or redeployment, create a new `University` record (`is_active=True`) and add its official domain(s) under `UniversityEmailDomain` (`is_active=True`).
+
+### 25.6 Manual End-to-End Verification Guide
+
+1. Sign up or log in with a regular `@gmail.com` or Google account; confirm `/profile` shows **Verification Required**.
+2. Click **Create Listing** (`/sell`), **Chat** (`/chat`), or **Post Request** on `/requests` and verify automatic redirection to `/verify-student?next=...`.
+3. Select **Chandigarh University**, test an invalid domain (e.g., `@gmail.com`) to confirm rejection, then enter your `@cuchd.in` email and send the OTP.
+4. Check your `@cuchd.in` Outlook inbox (or Junk/Spam), enter the 6-digit code in the verification form, and confirm verification + automatic return to your requested feature.
+
+---
+
 ## Project Status
 
 The project currently uses:
 
 ```text
 Frontend:
-React + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat
+React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI
 
 Backend:
-Django + Django REST Framework + Django Channels + Daphne ASGI
+Django 6.1.1 + Django REST Framework + Django Channels + Daphne ASGI
 
 Database:
-PostgreSQL
+PostgreSQL (Listings, Campus Requests, Chat, Universities, Verified Student Challenges & Quotas)
+
+Email:
+Django MAILERS (Gmail SMTP over TLS / Console backend for local offline testing)
 
 Real-Time:
 WebSockets + InMemoryChannelLayer (local) / channels_redis (production)
 
-Authentication:
-Email/Password + Google/Firebase + Django JWT + Cryptographic WS Ticket Auth
-```
-
-Database:
-PostgreSQL
-
-Authentication:
-Email/Password + Google/Firebase + Django JWT
+Authentication & Access Control:
+Email/Password + Google/Firebase + Django JWT + University Email OTP Verification + Cryptographic WS Ticket Auth
 ```

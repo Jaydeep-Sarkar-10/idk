@@ -279,3 +279,33 @@
   flex: 1;
   min-width: 180px;
 }
+
+.profile-verify-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+}
+
+.profile-verify-badge.verified {
+  background-color: rgba(62, 90, 63, 0.14);
+  color: #1F4E23;
+  border: 1px solid rgba(62, 90, 63, 0.35);
+}
+
+.profile-verify-badge.pending {
+  background-color: rgba(176, 141, 87, 0.15);
+  color: #7A541C;
+  border: 1px solid rgba(176, 141, 87, 0.45);
+}
+
+.profile-verification-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}

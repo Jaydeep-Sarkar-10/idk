@@ -15,7 +15,7 @@ class ChatUserSerializer(serializers.ModelSerializer):
     """
     class Meta:
         model = User
-        fields = ('id', 'username')
+        fields = ('id', 'username', 'is_student_verified')
 
 
 class MessageSerializer(serializers.ModelSerializer):
@@ -136,6 +136,9 @@ class CreateConversationSerializer(serializers.Serializer):
             if not listing.seller.is_active:
                 raise serializers.ValidationError({'listing_id': 'The seller of this listing is inactive.'})
 
+            if not listing.seller.is_student_verified:
+                raise serializers.ValidationError({'listing_id': 'The seller has not verified their university email.'})
+
             if other_user_id is not None and other_user_id != listing.seller_id:
                 raise serializers.ValidationError({'other_user_id': 'other_user_id must match the listing seller.'})
 
@@ -154,6 +157,9 @@ class CreateConversationSerializer(serializers.Serializer):
 
             if not campus_req.user.is_active:
                 raise serializers.ValidationError({'request_id': 'The requester account is inactive.'})
+
+            if not campus_req.user.is_student_verified:
+                raise serializers.ValidationError({'request_id': 'The requester has not verified their university email.'})
 
             if other_user_id is not None and other_user_id != campus_req.user_id:
                 raise serializers.ValidationError({'other_user_id': 'other_user_id must match the request owner.'})
@@ -176,6 +182,9 @@ class CreateConversationSerializer(serializers.Serializer):
                 other_user = User.objects.get(id=other_user_id, is_active=True)
             except User.DoesNotExist:
                 raise serializers.ValidationError({'other_user_id': 'The selected user does not exist or is inactive.'})
+
+            if not other_user.is_student_verified:
+                raise serializers.ValidationError({'other_user_id': 'The selected user has not verified their university email.'})
 
             attrs['_listing'] = None
             attrs['_request'] = None

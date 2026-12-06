@@ -3,13 +3,55 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 import re
 
+from .models import University
+
 User = get_user_model()
 
+
+class UniversitySummarySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = University
+        fields = ('id', 'name', 'slug', 'city', 'state')
+        read_only_fields = fields
+
+
+class UniversitySerializer(serializers.ModelSerializer):
+    allowed_domains = serializers.SerializerMethodField()
+
+    class Meta:
+        model = University
+        fields = ('id', 'name', 'slug', 'city', 'state', 'allowed_domains')
+        read_only_fields = fields
+
+    def get_allowed_domains(self, obj):
+        return [d.domain for d in obj.email_domains.all() if d.is_active]
+
+
 class UserSerializer(serializers.ModelSerializer):
+    university = UniversitySummarySerializer(read_only=True)
+
     class Meta:
         model = User
-        fields = ('id', 'username', 'email', 'mobile_number', 'date_joined')
-        read_only_fields = ('id', 'date_joined')
+        fields = (
+            'id',
+            'username',
+            'email',
+            'mobile_number',
+            'date_joined',
+            'is_student_verified',
+            'student_verified_at',
+            'university',
+            'university_email',
+        )
+        read_only_fields = (
+            'id',
+            'email',
+            'date_joined',
+            'is_student_verified',
+            'student_verified_at',
+            'university',
+            'university_email',
+        )
 
     def validate_mobile_number(self, value):
         if not value:
@@ -60,3 +102,13 @@ class SignupSerializer(serializers.ModelSerializer):
             password=validated_data['password']
         )
         return user
+
+
+class SendOTPSerializer(serializers.Serializer):
+    university_id = serializers.IntegerField(min_value=1)
+    university_email = serializers.CharField(max_length=254, trim_whitespace=True)
+
+
+class VerifyOTPSerializer(serializers.Serializer):
+    university_email = serializers.CharField(max_length=254, trim_whitespace=True)
+    otp = serializers.CharField(max_length=16, trim_whitespace=True)

@@ -11,7 +11,9 @@ import Chat from './pages/Chat';
 import Signup from './pages/Signup';
 import Login from './pages/Login';
 import Profile from './pages/Profile';
+import VerifyStudent from './pages/VerifyStudent';
 import ProtectedRoute from './components/ProtectedRoute';
+import VerifiedStudentRoute from './components/VerifiedStudentRoute';
 import { AuthProvider } from './context/AuthContext';
 
 export default function App() {
@@ -34,9 +36,13 @@ export default function App() {
             <Route path="/login" element={<Login />} />
 
             <Route element={<ProtectedRoute />}>
+              <Route path="/profile" element={<Profile />} />
+              <Route path="/verify-student" element={<VerifyStudent />} />
+            </Route>
+
+            <Route element={<VerifiedStudentRoute />}>
               <Route path="/sell" element={<CreateListing />} />
               <Route path="/chat" element={<Chat />} />
-              <Route path="/profile" element={<Profile />} />
             </Route>
           </Routes>
         </main>

@@ -1,9 +1,11 @@
 from decimal import Decimal
 from django.test import TestCase
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework import status
 
+from accounts.models import University
 from campus_requests.models import Request as CampusRequest
 from listings.models import Listing
 from chat.models import Conversation
@@ -11,26 +13,56 @@ from chat.models import Conversation
 User = get_user_model()
 
 
+def verify_test_user(user, uni, uni_email):
+    user.university = uni
+    user.university_email = uni_email
+    user.is_student_verified = True
+    user.student_verified_at = timezone.now()
+    user.save()
+    return user
+
+
 class CampusRequestAPITests(TestCase):
     def setUp(self):
         self.client = APIClient()
-        self.requester = User.objects.create_user(
-            email='requester@student.edu',
-            username='requester_student',
-            password='StrongPassword123!',
-            mobile_number='9876511111'
+        self.university, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={
+                'name': 'Chandigarh University',
+                'city': 'Mohali',
+                'state': 'Punjab',
+                'is_active': True,
+            },
         )
-        self.helper = User.objects.create_user(
-            email='helper@student.edu',
-            username='helper_student',
-            password='StrongPassword123!',
-            mobile_number='9876522222'
+        self.requester = verify_test_user(
+            User.objects.create_user(
+                email='requester@student.edu',
+                username='requester_student',
+                password='StrongPassword123!',
+                mobile_number='9876511111'
+            ),
+            self.university,
+            'requester.test@cuchd.in',
         )
-        self.third_user = User.objects.create_user(
-            email='third@student.edu',
-            username='third_student',
-            password='StrongPassword123!',
-            mobile_number='9876533333'
+        self.helper = verify_test_user(
+            User.objects.create_user(
+                email='helper@student.edu',
+                username='helper_student',
+                password='StrongPassword123!',
+                mobile_number='9876522222'
+            ),
+            self.university,
+            'helper.test@cuchd.in',
+        )
+        self.third_user = verify_test_user(
+            User.objects.create_user(
+                email='third@student.edu',
+                username='third_student',
+                password='StrongPassword123!',
+                mobile_number='9876533333'
+            ),
+            self.university,
+            'third.test@cuchd.in',
         )
 
     def test_unauthenticated_request_creation_rejected(self):
@@ -299,3 +331,40 @@ class CampusRequestAPITests(TestCase):
         self.assertNotEqual(res_list_chat.json()['id'], conv_data['id'])
         self.assertEqual(res_list_chat.json()['listing_id'], listing.id)
         self.assertIsNone(res_list_chat.json()['request_id'])
+
+    def test_unverified_student_cannot_create_or_edit_request_but_can_delete_owned(self):
+        unverified = User.objects.create_user(
+            email='unverified_req@gmail.com',
+            username='unverified_req_student',
+            password='StrongPassword123!',
+            mobile_number='9876599999'
+        )
+        legacy_req = CampusRequest.objects.create(
+            user=unverified,
+            title='Legacy Request',
+            category='Miscellaneous',
+            description='Need item',
+        )
+
+        self.client.force_authenticate(user=unverified)
+        res_create = self.client.post('/api/requests/', {
+            'title': 'Blocked Request',
+            'category': 'Miscellaneous',
+            'description': 'Should fail verification',
+        }, format='json')
+        self.assertEqual(res_create.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(res_create.json().get('code'), 'student_verification_required')
+
+        res_patch = self.client.patch(f'/api/requests/{legacy_req.id}/', {
+            'title': 'Updated Legacy',
+        }, format='json')
+        self.assertEqual(res_patch.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(res_patch.json().get('code'), 'student_verification_required')
+
+        res_public = self.client.get(f'/api/requests/{legacy_req.id}/')
+        self.assertEqual(res_public.status_code, status.HTTP_200_OK)
+        self.assertFalse(res_public.json()['requester_verified'])
+        self.assertNotIn('university_email', res_public.json())
+
+        res_delete = self.client.delete(f'/api/requests/{legacy_req.id}/')
+        self.assertEqual(res_delete.status_code, status.HTTP_204_NO_CONTENT)

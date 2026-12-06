@@ -1,6 +1,67 @@
-from django.db import models
+from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.db.models.functions import Lower
 from django.utils import timezone
+
+
+class University(models.Model):
+    name = models.CharField(max_length=255, unique=True)
+    slug = models.SlugField(max_length=255, unique=True)
+    city = models.CharField(max_length=120)
+    state = models.CharField(max_length=120)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name_plural = 'Universities'
+        ordering = ['name']
+        indexes = [
+            models.Index(fields=['is_active', 'name']),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class UniversityEmailDomain(models.Model):
+    university = models.ForeignKey(
+        University,
+        on_delete=models.CASCADE,
+        related_name='email_domains',
+    )
+    domain = models.CharField(max_length=255, unique=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['domain']
+        constraints = [
+            models.UniqueConstraint(
+                Lower('domain'),
+                name='unique_lower_university_domain',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['domain', 'is_active']),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.domain:
+            self.domain = self.domain.strip().lower().lstrip('@')
+        if not self.domain or '.' not in self.domain:
+            raise ValidationError({'domain': 'Enter a valid email domain (e.g. cuchd.in).'})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.domain} ({self.university.name})"
+
 
 class UserManager(BaseUserManager):
     def create_user(self, email, username, mobile_number=None, password=None, **extra_fields):
@@ -32,12 +93,24 @@ class UserManager(BaseUserManager):
 
         return self.create_user(email, username, mobile_number, password, **extra_fields)
 
+
 class User(AbstractBaseUser, PermissionsMixin):
     username = models.CharField(max_length=150, unique=True)
     email = models.EmailField(unique=True, max_length=255)
     mobile_number = models.CharField(max_length=15, unique=True, null=True, blank=True)
     firebase_uid = models.CharField(max_length=255, unique=True, null=True, blank=True)
-    
+
+    university = models.ForeignKey(
+        University,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='students',
+    )
+    university_email = models.EmailField(max_length=255, unique=True, null=True, blank=True)
+    is_student_verified = models.BooleanField(default=False)
+    student_verified_at = models.DateTimeField(null=True, blank=True)
+
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     date_joined = models.DateTimeField(default=timezone.now)
@@ -48,5 +121,131 @@ class User(AbstractBaseUser, PermissionsMixin):
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['username', 'mobile_number']
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                Lower('university_email'),
+                condition=models.Q(university_email__isnull=False),
+                name='unique_lower_university_email',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(is_student_verified=False)
+                    | (
+                        models.Q(university__isnull=False)
+                        & models.Q(university_email__isnull=False)
+                        & models.Q(student_verified_at__isnull=False)
+                    )
+                ),
+                name='verified_student_requires_university_and_email',
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.university_email is not None:
+            cleaned = self.university_email.strip().lower()
+            self.university_email = cleaned or None
+
+    def save(self, *args, **kwargs):
+        if self.university_email is not None:
+            cleaned = self.university_email.strip().lower()
+            self.university_email = cleaned or None
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return self.email
+
+
+class StudentVerificationChallenge(models.Model):
+    class DeliveryStatus(models.TextChoices):
+        PENDING = 'PENDING', 'Pending'
+        SENT = 'SENT', 'Sent'
+        FAILED = 'FAILED', 'Failed'
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='verification_challenges',
+    )
+    university = models.ForeignKey(
+        University,
+        on_delete=models.PROTECT,
+        related_name='verification_challenges',
+    )
+    email = models.EmailField(max_length=255)
+    otp_hash = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    max_attempts = models.PositiveSmallIntegerField(default=5)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    invalidated_at = models.DateTimeField(null=True, blank=True)
+    delivery_status = models.CharField(
+        max_length=20,
+        choices=DeliveryStatus.choices,
+        default=DeliveryStatus.PENDING,
+    )
+    request_ip = models.GenericIPAddressField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['user', '-created_at']),
+            models.Index(fields=['email', '-created_at']),
+            models.Index(fields=['request_ip', '-created_at']),
+            models.Index(fields=['created_at']),
+            models.Index(fields=['user', 'email', 'consumed_at', 'invalidated_at']),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(max_attempts__gt=0),
+                name='challenge_max_attempts_positive',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(attempts__lte=models.F('max_attempts')),
+                name='challenge_attempts_lte_max',
+            ),
+            models.CheckConstraint(
+                condition=~(
+                    models.Q(consumed_at__isnull=False)
+                    & models.Q(invalidated_at__isnull=False)
+                ),
+                name='challenge_not_both_consumed_and_invalidated',
+            ),
+        ]
+
+    def __str__(self):
+        return f"VerificationChallenge #{self.id} for User #{self.user_id} ({self.delivery_status})"
+
+
+class VerificationQuotaLock(models.Model):
+    """
+    Lightweight database lock row used with SELECT ... FOR UPDATE to serialize
+    multi-process rolling-window quota reservation without holding locks during SMTP I/O.
+    """
+    key = models.CharField(max_length=64, unique=True)
+
+    def __str__(self):
+        return self.key
+
+
+class VerificationAttemptLog(models.Model):
+    """
+    Persistent verification-attempt log used for multi-process per-user and per-IP
+    throttling on POST /api/accounts/student/verify-otp/.
+    """
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='verification_attempt_logs',
+    )
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['user', '-created_at']),
+            models.Index(fields=['ip_address', '-created_at']),
+        ]

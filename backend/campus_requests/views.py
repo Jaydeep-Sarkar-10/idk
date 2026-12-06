@@ -4,6 +4,7 @@ from rest_framework import generics, permissions
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.exceptions import ValidationError, NotFound
 
+from accounts.permissions import IsVerifiedStudent
 from .models import Request
 from .serializers import RequestSerializer
 from .permissions import IsRequestOwnerOrReadOnly
@@ -21,7 +22,7 @@ class RequestListCreateView(generics.ListCreateAPIView):
 
     def get_permissions(self):
         if self.request.method == 'POST':
-            return [permissions.IsAuthenticated()]
+            return [permissions.IsAuthenticated(), IsVerifiedStudent()]
         return [permissions.AllowAny()]
 
     def get_queryset(self):
@@ -86,7 +87,9 @@ class RequestDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_permissions(self):
         if self.request.method in permissions.SAFE_METHODS:
             return [permissions.AllowAny()]
-        return [permissions.IsAuthenticated(), IsRequestOwnerOrReadOnly()]
+        if self.request.method == 'DELETE':
+            return [permissions.IsAuthenticated(), IsRequestOwnerOrReadOnly()]
+        return [permissions.IsAuthenticated(), IsVerifiedStudent(), IsRequestOwnerOrReadOnly()]
 
     def get_object(self):
         obj = super().get_object()

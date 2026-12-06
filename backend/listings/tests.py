@@ -1,28 +1,56 @@
 from decimal import Decimal
 from django.test import TestCase
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework import status
 
+from accounts.models import University
 from listings.models import Listing
 
 User = get_user_model()
 
 
+def verify_test_user(user, uni, uni_email):
+    user.university = uni
+    user.university_email = uni_email
+    user.is_student_verified = True
+    user.student_verified_at = timezone.now()
+    user.save()
+    return user
+
+
 class ListingAPITests(TestCase):
     def setUp(self):
         self.client = APIClient()
-        self.seller = User.objects.create_user(
-            email='seller@student.edu',
-            username='seller_student',
-            password='StrongPassword123!',
-            mobile_number='9876500001'
+        self.university, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={
+                'name': 'Chandigarh University',
+                'city': 'Mohali',
+                'state': 'Punjab',
+                'is_active': True,
+            },
         )
-        self.other_user = User.objects.create_user(
-            email='buyer@student.edu',
-            username='buyer_student',
-            password='StrongPassword123!',
-            mobile_number='9876500002'
+        self.seller = verify_test_user(
+            User.objects.create_user(
+                email='seller@student.edu',
+                username='seller_student',
+                password='StrongPassword123!',
+                mobile_number='9876500001'
+            ),
+            self.university,
+            'seller.test@cuchd.in',
+        )
+        self.other_user = verify_test_user(
+            User.objects.create_user(
+                email='buyer@student.edu',
+                username='buyer_student',
+                password='StrongPassword123!',
+                mobile_number='9876500002'
+            ),
+            self.university,
+            'buyer.test@cuchd.in',
         )
 
     def test_unauthenticated_cannot_create_listing(self):
@@ -282,3 +310,47 @@ class ListingAPITests(TestCase):
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         titles = {item['title'] for item in res.json()}
         self.assertEqual(titles, {'Active Desk Lamp', 'Sold Kettle'})
+
+    def test_unverified_student_cannot_create_or_edit_listing_but_can_delete_owned(self):
+        unverified = User.objects.create_user(
+            email='unverified@gmail.com',
+            username='unverified_student',
+            password='StrongPassword123!',
+            mobile_number='9876500099'
+        )
+        owned_listing = Listing.objects.create(
+            seller=unverified,
+            title='Legacy Listing',
+            description='Created before verification enforcement.',
+            category='Miscellaneous',
+            listing_type='SELL',
+            price=Decimal('250.00'),
+        )
+
+        self.client.force_authenticate(user=unverified)
+        res_create = self.client.post('/api/listings/', {
+            'title': 'Blocked Item',
+            'description': 'Should fail verification check.',
+            'category': 'Miscellaneous',
+            'listing_type': 'SELL',
+            'price': '100.00',
+        }, format='json')
+        self.assertEqual(res_create.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(res_create.json().get('code'), 'student_verification_required')
+
+        res_patch = self.client.patch(f'/api/listings/{owned_listing.id}/', {
+            'price': '200.00',
+        }, format='json')
+        self.assertEqual(res_patch.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(res_patch.json().get('code'), 'student_verification_required')
+
+        # Public listing serialization exposes seller_verified boolean without leaking university_email
+        res_public = self.client.get(f'/api/listings/{owned_listing.id}/')
+        self.assertEqual(res_public.status_code, status.HTTP_200_OK)
+        pub_data = res_public.json()
+        self.assertFalse(pub_data['seller_verified'])
+        self.assertNotIn('university_email', pub_data)
+
+        # Unverified owner can still delete their own existing listing for account safety
+        res_delete = self.client.delete(f'/api/listings/{owned_listing.id}/')
+        self.assertEqual(res_delete.status_code, status.HTTP_204_NO_CONTENT)

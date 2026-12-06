@@ -1,5 +1,16 @@
 from django.urls import path
-from .views import SignupView, LoginView, LogoutView, MeView, CustomTokenRefreshView, GoogleLoginView
+from .views import (
+    CustomTokenRefreshView,
+    GoogleLoginView,
+    LoginView,
+    LogoutView,
+    MeView,
+    SendStudentOTPView,
+    SignupView,
+    StudentVerificationStatusView,
+    UniversityListView,
+    VerifyStudentOTPView,
+)
 
 urlpatterns = [
     path('signup/', SignupView.as_view(), name='signup'),
@@ -8,4 +19,8 @@ urlpatterns = [
     path('me/', MeView.as_view(), name='me'),
     path('token/refresh/', CustomTokenRefreshView.as_view(), name='token_refresh'),
     path('google/', GoogleLoginView.as_view(), name='google_login'),
+    path('universities/', UniversityListView.as_view(), name='university_list'),
+    path('student/send-otp/', SendStudentOTPView.as_view(), name='student_send_otp'),
+    path('student/verify-otp/', VerifyStudentOTPView.as_view(), name='student_verify_otp'),
+    path('student/status/', StudentVerificationStatusView.as_view(), name='student_verification_status'),
 ]
