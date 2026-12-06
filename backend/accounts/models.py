@@ -1,7 +1,8 @@
+from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.db.models.functions import Lower
 from django.utils import timezone
 
@@ -146,12 +147,39 @@ class User(AbstractBaseUser, PermissionsMixin):
         if self.university_email is not None:
             cleaned = self.university_email.strip().lower()
             self.university_email = cleaned or None
+        if self.mobile_number is not None:
+            cleaned_mobile = self.mobile_number.strip()
+            self.mobile_number = cleaned_mobile or None
 
     def save(self, *args, **kwargs):
         if self.university_email is not None:
             cleaned = self.university_email.strip().lower()
             self.university_email = cleaned or None
-        super().save(*args, **kwargs)
+        if self.mobile_number is not None:
+            cleaned_mobile = self.mobile_number.strip()
+            self.mobile_number = cleaned_mobile or None
+
+        update_fields = kwargs.get('update_fields')
+        should_check_mobile = bool(self.pk) and (
+            update_fields is None or 'mobile_number' in update_fields
+        )
+        if should_check_mobile:
+            with transaction.atomic():
+                old_mobile = (
+                    User.objects.select_for_update()
+                    .filter(pk=self.pk)
+                    .values_list('mobile_number', flat=True)
+                    .first()
+                )
+                super().save(*args, **kwargs)
+                if (old_mobile or None) != (self.mobile_number or None):
+                    Listing = apps.get_model('listings', 'Listing')
+                    Listing.objects.filter(
+                        seller_id=self.pk,
+                        show_phone_number=True,
+                    ).update(show_phone_number=False)
+        else:
+            super().save(*args, **kwargs)
 
     def __str__(self):
         return self.email

@@ -42,6 +42,7 @@ export default function Chat() {
   const [newChatUserId, setNewChatUserId] = useState('');
   const [newChatLoading, setNewChatLoading] = useState(false);
   const [newChatError, setNewChatError] = useState(null);
+  const [brokenThumbUrls, setBrokenThumbUrls] = useState({});
 
   const wsRef = useRef(null);
   const reconnectTimeoutRef = useRef(null);
@@ -565,11 +566,17 @@ export default function Chat() {
                     className="chat-header-context-chip"
                     title={activeConversation.listing_title || activeConversation.request_title}
                   >
-                    {activeConversation.listing_image ? (
+                    {activeConversation.listing_image && !brokenThumbUrls[activeConversation.listing_image] ? (
                       <img
                         src={activeConversation.listing_image}
                         alt=""
                         className="chat-header-listing-thumb"
+                        onError={() =>
+                          setBrokenThumbUrls((prev) => ({
+                            ...prev,
+                            [activeConversation.listing_image]: true,
+                          }))
+                        }
                       />
                     ) : (
                       <Tag size={13} aria-hidden="true" />

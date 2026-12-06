@@ -39,6 +39,7 @@ class ConversationListSerializer(serializers.ModelSerializer):
     other_user = serializers.SerializerMethodField()
     listing_id = serializers.IntegerField(read_only=True, allow_null=True)
     listing_title = serializers.SerializerMethodField()
+    listing_image = serializers.SerializerMethodField()
     listing_status = serializers.SerializerMethodField()
     request_id = serializers.IntegerField(read_only=True, allow_null=True)
     request_title = serializers.SerializerMethodField()
@@ -79,6 +80,17 @@ class ConversationListSerializer(serializers.ModelSerializer):
         if obj.request_id:
             return None
         return obj.listing_title
+
+    def get_listing_image(self, obj):
+        if obj.listing_id and obj.listing:
+            if obj.listing.image:
+                request = self.context.get('request')
+                url = obj.listing.image.url
+                return request.build_absolute_uri(url) if request else url
+            return None
+        if obj.request_id:
+            return None
+        return obj.listing_image or None
 
     def get_listing_status(self, obj):
         if obj.listing_id and obj.listing:

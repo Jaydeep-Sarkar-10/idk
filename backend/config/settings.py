@@ -169,6 +169,21 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
+    },
+}
+
+DATA_UPLOAD_MAX_MEMORY_SIZE = int(os.environ.get('DATA_UPLOAD_MAX_MEMORY_SIZE', str(10 * 1024 * 1024)))
+FILE_UPLOAD_MAX_MEMORY_SIZE = int(os.environ.get('FILE_UPLOAD_MAX_MEMORY_SIZE', str(5 * 1024 * 1024)))
+
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
@@ -236,6 +251,22 @@ STUDENT_OTP_VERIFY_THROTTLE_WINDOW_SECONDS = int(os.environ.get('STUDENT_OTP_VER
 STUDENT_OTP_VERIFY_MAX_PER_USER_WINDOW = int(os.environ.get('STUDENT_OTP_VERIFY_MAX_PER_USER_WINDOW', '15'))
 STUDENT_OTP_VERIFY_MAX_PER_IP_WINDOW = int(os.environ.get('STUDENT_OTP_VERIFY_MAX_PER_IP_WINDOW', '30'))
 TRUST_X_FORWARDED_FOR = os.environ.get('TRUST_X_FORWARDED_FOR', 'False').lower() in ('true', '1', 'yes')
+
+# Seller Phone Contact Reveal Rate Limits & Audit Retention
+CONTACT_REVEAL_MAX_PER_MINUTE = int(os.environ.get('CONTACT_REVEAL_MAX_PER_MINUTE', '5'))
+CONTACT_REVEAL_MAX_PER_DAY = int(os.environ.get('CONTACT_REVEAL_MAX_PER_DAY', '20'))
+CONTACT_REVEAL_MAX_DISTINCT_SELLERS_DAY = int(os.environ.get('CONTACT_REVEAL_MAX_DISTINCT_SELLERS_DAY', '10'))
+CONTACT_REVEAL_MAX_PER_IP_DAY = int(os.environ.get('CONTACT_REVEAL_MAX_PER_IP_DAY', '60'))
+CONTACT_REVEAL_RETENTION_DAYS = int(os.environ.get('CONTACT_REVEAL_RETENTION_DAYS', '90'))
+
+# Product Image Upload, Compression & Rate Limits
+LISTING_IMAGE_MAX_BYTES = int(os.environ.get('LISTING_IMAGE_MAX_BYTES', str(5 * 1024 * 1024)))
+LISTING_IMAGE_MAX_PIXELS = int(os.environ.get('LISTING_IMAGE_MAX_PIXELS', '25000000'))
+LISTING_IMAGE_MAX_DIMENSION = int(os.environ.get('LISTING_IMAGE_MAX_DIMENSION', '1200'))
+LISTING_IMAGE_WEBP_QUALITY = int(os.environ.get('LISTING_IMAGE_WEBP_QUALITY', '80'))
+LISTING_IMAGE_MAX_OUTPUT_BYTES = int(os.environ.get('LISTING_IMAGE_MAX_OUTPUT_BYTES', str(500 * 1024)))
+LISTING_IMAGE_UPLOAD_MAX_PER_HOUR = int(os.environ.get('LISTING_IMAGE_UPLOAD_MAX_PER_HOUR', '10'))
+LISTING_IMAGE_UPLOAD_MAX_PER_DAY = int(os.environ.get('LISTING_IMAGE_UPLOAD_MAX_PER_DAY', '30'))
 
 AUTH_USER_MODEL = 'accounts.User'
 

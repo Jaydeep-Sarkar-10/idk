@@ -854,19 +854,109 @@ Sasta OLX enforces verified student status before allowing users to create/edit 
 
 ---
 
+# 26. Secure Seller Phone Number Visibility
+
+Sasta OLX supports voluntary, listing-specific direct phone contact alongside the existing in-app chat system, strictly restricted to eligible verified students from the same university.
+
+### 26.1 Architecture & Listing Consent Model
+
+* **Consent Field (`listings.Listing.show_phone_number`)**: `BooleanField(default=False)` — phone sharing is private by default on all existing and new (`SELL` and `RENT`) listings. Mobile numbers are never duplicated on `Listing`; they are always read dynamically from the seller's `accounts.User` record.
+* **Serializer Indicator**: Public and authenticated listing responses expose `phone_contact_available` (`boolean`) and `seller_university` (`string | null`), while `show_phone_number` is visible only to the listing owner. Actual mobile numbers are **never** exposed in marketplace listings, Product Details GET responses, Campus Requests, or chat payloads.
+* **Automatic Consent Revocation**: Changing or removing `User.mobile_number` atomically disables `show_phone_number=False` on all of that seller's listings inside a database transaction (`select_for_update`), requiring fresh seller consent before sharing the new number. Unrelated profile updates preserve consent, and ordinary phone changes do not invalidate `is_student_verified`.
+
+### 26.2 Dedicated Contact Reveal Endpoint
+
+* **`POST /api/listings/<listing_id>/contact/`** (`ListingContactView` + `listings/contact_service.py`):
+  * Returns `{"mobile_number": "<10-digit mobile>"}` with HTTP `Cache-Control: private, no-store` and `Pragma: no-cache` headers so neither browsers nor proxies cache personal contact data.
+  * **14 Mandatory Server-Side Checks**: Enforces authentication (`401`), active buyer, buyer university verification (`403 student_verification_required`), active buyer university, listing existence (`404`), `ACTIVE` listing status, active seller, seller university verification, active seller university, **same-university match** (using `University` IDs rather than hardcoded university assumptions), explicit `show_phone_number=True` consent, valid normalized seller mobile number, non-owner check, and rate-limit quotas (`403 contact_not_available` or `429 contact_rate_limit_exceeded`).
+  * **Owner Privacy Preservation**: Unverified owners retain `PATCH` access strictly limited to disabling `show_phone_number: false` (plus `DELETE`), without allowing re-enabling or unrelated listing edits.
+
+### 26.3 PostgreSQL Multi-Process Rate Limiting & Audit Logging
+
+* **Independent Rate Limits** (configurable in `backend/.env`):
+  * `CONTACT_REVEAL_MAX_PER_MINUTE=5` (per authenticated user per 60s)
+  * `CONTACT_REVEAL_MAX_PER_DAY=20` (per user per rolling 24h)
+  * `CONTACT_REVEAL_MAX_DISTINCT_SELLERS_DAY=10` (distinct sellers revealed per user per rolling 24h; repeated views of the same seller do not consume extra distinct-seller quota)
+  * `CONTACT_REVEAL_MAX_PER_IP_DAY=60` (generous per-IP abuse protection accounting for shared campus Wi-Fi/NAT; does not trust spoofed `X-Forwarded-For` unless `TRUST_X_FORWARDED_FOR=True`)
+* **Concurrency & Accounting**: Uses row-level PostgreSQL `SELECT ... FOR UPDATE` locking on buyer/seller `User` and `Listing` rows across all worker processes. Unsuccessful and repeated requests are counted toward abuse limits via `ContactAttemptLog`.
+* **Minimal Audit Trail & Retention (`ContactRevealLog`)**: Records `(viewer, seller, listing, created_at)` for authorized disclosures—never storing the mobile number or university emails, never exposing audit records via public APIs, and restricting Django Admin to read-only inspection. Use `listings.contact_service.cleanup_old_contact_logs()` (default `CONTACT_REVEAL_RETENTION_DAYS=90`) to purge expired logs.
+
+### 26.4 Multi-University & Future Campus Requests Expansion
+
+* `reveal_listing_phone` enforces same-university checks dynamically through `user.university_id == seller.university_id`. Adding new Indian universities works without code changes via Django Admin, though future nationwide multi-campus rollouts should also add campus-level isolation to listings, Campus Requests, and conversations.
+* **Campus Requests Scope**: Campus Requests intentionally continue using **Contact Student** + in-app chat; the `contact_service` pattern can be extended to `campus_requests.Request` later if requester phone sharing is desired.
+
+### 26.5 Manual End-to-End Test Guide
+
+1. Sign in with verified Student A (`@cuchd.in`) and verify a 10-digit mobile number exists in `/profile`.
+2. Create a listing on `/sell` leaving **Allow direct phone contact** disabled.
+3. Sign in as verified Student B (distinct `@cuchd.in` account), open the listing, and confirm only **Chat with Seller** appears and `POST /api/listings/<id>/contact/` returns `403 contact_not_available`.
+4. As Student A, enable phone contact in the owner Contact Preferences card on the Product Details page.
+5. As Student B, refresh Product Details, click **Show Phone Number**, verify the revealed number, **Copy Number**, **Call Seller** (`tel:+91...`), **Hide Number**, and confirm **Chat with Seller** still works.
+6. As Student A, disable phone contact (and test changing the mobile number in `/profile`), confirming existing consent is revoked and subsequent reveal attempts return `403 contact_not_available`.
+
+---
+
+# 27. Product Image Upload (Single Photo per Listing)
+
+Sasta OLX supports **one optional photograph per listing** (both `SELL` and `RENT`) with zero external infrastructure cost during development, strict server-side Pillow processing, WebP compression, and clean storage-abstraction lifecycle management.
+
+### 27.1 Dependencies & Local Media Storage
+
+* **Pillow**: Added `Pillow>=11.0.0` to `backend/requirements.txt` and installed in `backend/venv`.
+* **Local Media Settings (`backend/config/settings.py`)**:
+  * `MEDIA_URL = "/media/"`, `MEDIA_ROOT = BASE_DIR / "media"` (explicitly configured via Django `STORAGES["default"] = FileSystemStorage` — never uses raw OS file paths so future cloud storage backends drop in seamlessly).
+  * Development media serving (`static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)`) is enabled **only** when `DEBUG=True` in `backend/config/urls.py`.
+  * `backend/media/` is ignored in `.gitignore` and never committed to Git.
+
+### 27.2 Single-Image Rules, Validation & Compression (`backend/listings/image_service.py`)
+
+* **Maximum Count**: Strictly **0 or 1** `ImageField` (`Listing.image`) using backend-generated UUID WebP paths (`listings/<uuid>.webp`)—never multiple images or `ListingImage` tables.
+* **Supported Formats**: `JPG`, `JPEG`, `PNG`, and `WebP` (validated on decoded pixels via Pillow—never by extension or MIME header alone). SVG, GIF, animated WebP/APNG, PDFs, executables, empty files, corrupted bytes, disguised extensions, and multi-file requests are rejected with HTTP `400`.
+* **Size & Bomb Limits**: Max original upload `5 MB` (`LISTING_IMAGE_MAX_BYTES`), max decoded pixel count `25,000,000` (`LISTING_IMAGE_MAX_PIXELS`), and server request caps (`DATA_UPLOAD_MAX_MEMORY_SIZE`, `FILE_UPLOAD_MAX_MEMORY_SIZE`).
+* **Processing & Compression**: Corrects EXIF orientation (`ImageOps.exif_transpose`), strips all EXIF/GPS/ICC/XMP metadata, converts cleanly to `RGB`/`RGBA`, scales proportionally up to `1200x1200` without upscaling smaller images, and encodes to WebP starting at quality `80` under a configurable compressed ceiling (`LISTING_IMAGE_MAX_OUTPUT_BYTES = 500 KB`).
+
+### 27.3 API Contracts, Permissions & Lifecycle Cleanup
+
+* **Create (`POST /api/listings/`)**: Accepts `multipart/form-data` (when attaching `image`) or JSON (when omitting `image`), returning `image_url` (`string | null`) built from the active request & storage backend.
+* **Replace / Remove (`PATCH /api/listings/<id>/` & `DELETE /api/listings/<id>/image/`)**:
+  * Omitting `image` on an ordinary `PATCH` (e.g. price or consent update) preserves the existing photograph.
+  * Uploading a new `image` replaces the existing file inside `transaction.atomic()` + row-level `Listing` lock and deletes the old file **after commit** (`transaction.on_commit`). Failed uploads or DB errors clean up any temporary write and keep the prior image intact.
+  * Passing `remove_image=true` (`image=null`) or calling `DELETE /api/listings/<id>/image/` removes the image cleanly. Unverified owners retain permission to remove their own photograph for safety without unlocking unrelated edits.
+  * Deleting a listing deletes its stored image after commit.
+* **Rate Limiting**: Upload/replacement attempts are limited independently via `ImageUploadAttemptLog` (`10/hour`, `30/24h`), never touching OTP or contact reveal quotas, and never throttling image-free listing updates.
+* **Orphan Reconciliation**: Storage deletion checks `Listing.objects.filter(image=...)` before deleting files; any stray orphaned files in `MEDIA_ROOT/listings/` left by sudden process crashes can be reconciled periodically against active `Listing.objects.values_list('image', flat=True)` paths.
+
+### 27.4 Production Hosting & Future Cloud Storage Migration
+
+* Django's `DEBUG` static/media serving is for local development only and **must not** be used in production. Ephemeral cloud containers (Render/Heroku free dynos, serverless platforms) lose local `media/` files on restarts or redeploys.
+* When deploying to production, configure a persistent volume or swap `STORAGES["default"]` to an S3/R2/Supabase/Cloudinary `django-storages` backend, migrate existing files from `MEDIA_ROOT/listings/` preserving relative `listings/<uuid>.webp` keys, and no `Listing` model or frontend API contract changes are required.
+* *Note*: Local media URLs are direct public development URLs; publicly fetched images may remain cached by a viewer's browser even after seller removal.
+
+### 27.5 Manual End-to-End Test Guide
+
+1. Sign in as a verified student, open `/sell`, complete Steps 1–2, test selecting multiple photos via drag-and-drop to confirm rejection, then select one JPG/PNG/WebP photo (`1/1`), test Replace/Remove, and publish.
+2. Verify the listing photo renders cleanly on Marketplace cards and Product Details (including click-to-enlarge), preserves aspect ratio, and falls back gracefully on no-photo listings.
+3. Verify another student cannot replace/delete the photo, test owner **Replace Photo** and **Remove Photo** on Product Details, delete a test listing to confirm `backend/media/listings/` cleanup, and verify phone contact, real-time chat, and mobile layout.
+
+---
+
 ## Project Status
 
 The project currently uses:
 
 ```text
 Frontend:
-React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI
+React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader
 
 Backend:
-Django 6.1.1 + Django REST Framework + Django Channels + Daphne ASGI
+Django 6.1.1 + Django REST Framework + Django Channels + Daphne ASGI + Pillow 13.0.0
 
 Database:
-PostgreSQL (Listings, Campus Requests, Chat, Universities, Verified Student Challenges & Quotas)
+PostgreSQL (Listings + Phone Contact & Image Upload Logs, Campus Requests, Chat, Universities, Verified Student Challenges & Quotas)
+
+Media Storage:
+Django FileSystemStorage (local dev `MEDIA_ROOT`, replaceable `STORAGES['default']`)
 
 Email:
 Django MAILERS (Gmail SMTP over TLS / Console backend for local offline testing)
@@ -875,5 +965,5 @@ Real-Time:
 WebSockets + InMemoryChannelLayer (local) / channels_redis (production)
 
 Authentication & Access Control:
-Email/Password + Google/Firebase + Django JWT + University Email OTP Verification + Cryptographic WS Ticket Auth
+Email/Password + Google/Firebase + Django JWT + University Email OTP Verification + Same-University Contact Reveal Enforcement + Cryptographic WS Ticket Auth
 ```

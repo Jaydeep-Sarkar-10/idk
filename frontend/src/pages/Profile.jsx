@@ -40,12 +40,17 @@ const Profile = () => {
       return;
     }
 
+    const previousMobile = user?.mobile_number || '';
     setIsSaving(true);
     try {
       const token = localStorage.getItem('access_token');
       const updatedUser = await authAPI.updateMe(token, { mobile_number: mobileNumber });
       setUser(updatedUser);
-      setSuccess('Mobile number updated successfully!');
+      setSuccess(
+        previousMobile && previousMobile !== updatedUser.mobile_number
+          ? 'Mobile number updated! Direct phone sharing on existing listings has been disabled until you re-enable it.'
+          : 'Mobile number updated successfully!'
+      );
       setIsEditingMobile(false);
     } catch (err) {
       if (err.mobile_number) {
@@ -53,6 +58,26 @@ const Profile = () => {
       } else {
         setError(err.error || err.detail || 'Failed to update mobile number.');
       }
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleRemoveMobile = async () => {
+    setError('');
+    setSuccess('');
+    setIsSaving(true);
+    try {
+      const token = localStorage.getItem('access_token');
+      const updatedUser = await authAPI.updateMe(token, { mobile_number: null });
+      setUser(updatedUser);
+      setMobileNumber('');
+      setSuccess(
+        'Mobile number removed. Direct phone sharing has been disabled on your listings.'
+      );
+      setIsEditingMobile(true);
+    } catch (err) {
+      setError(err?.mobile_number?.join(' ') || err.error || err.detail || 'Failed to remove mobile number.');
     } finally {
       setIsSaving(false);
     }
@@ -129,18 +154,28 @@ const Profile = () => {
                     {isSaving ? 'Saving...' : 'Save'}
                   </Button>
                   {user.mobile_number && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setIsEditingMobile(false);
-                        setMobileNumber(user.mobile_number);
-                        setError('');
-                        setSuccess('');
-                      }}
-                    >
-                      Cancel
-                    </Button>
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleRemoveMobile}
+                        disabled={isSaving}
+                      >
+                        Remove
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setIsEditingMobile(false);
+                          setMobileNumber(user.mobile_number);
+                          setError('');
+                          setSuccess('');
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    </>
                   )}
                 </div>
               ) : (
@@ -152,6 +187,9 @@ const Profile = () => {
                   </Button>
                 </div>
               )}
+              <p className="profile-sub" style={{ marginTop: 'var(--space-2)' }}>
+                Phone numbers are hidden by default and only shared on listings where you explicitly enable direct phone contact. Changing or removing your number disables sharing on existing listings until you consent again. Mobile numbers are not separately verified.
+              </p>
             </div>
 
             <div className="profile-field">

@@ -23,6 +23,7 @@ const SKELETON_COUNT = 6;
 
 export default function Marketplace() {
   const [products, setProducts] = useState([]);
+  const [brokenImages, setBrokenImages] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -409,12 +410,18 @@ export default function Marketplace() {
                 <Link to={`/product/${product.id}`} key={product.id} className="product-card-link">
                   <Card className="product-card">
                     <div className="product-image-wrap">
-                      {product.images && product.images.length > 0 ? (
+                      {product.image_url && !brokenImages[product.id] ? (
                         <img
-                          src={product.images[0]}
+                          src={product.image_url}
                           alt={product.title}
                           className="product-image"
                           loading="lazy"
+                          onError={() =>
+                            setBrokenImages((prev) => ({
+                              ...prev,
+                              [product.id]: true,
+                            }))
+                          }
                         />
                       ) : (
                         <div className="product-image-placeholder">

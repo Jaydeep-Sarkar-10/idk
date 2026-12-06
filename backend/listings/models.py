@@ -1,7 +1,12 @@
+import uuid
 from decimal import Decimal
 from django.db import models
 from django.conf import settings
 from django.core.exceptions import ValidationError
+
+
+def listing_image_upload_path(instance, filename):
+    return f"listings/{uuid.uuid4().hex}.webp"
 
 
 class Listing(models.Model):
@@ -49,6 +54,12 @@ class Listing(models.Model):
         max_length=15,
         choices=Status.choices,
         default=Status.ACTIVE
+    )
+    show_phone_number = models.BooleanField(default=False)
+    image = models.ImageField(
+        upload_to=listing_image_upload_path,
+        null=True,
+        blank=True,
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -117,3 +128,95 @@ class Listing(models.Model):
 
     def __str__(self):
         return f"{self.title} ({self.listing_type}) - {self.seller.username}"
+
+
+class ContactRevealLog(models.Model):
+    """
+    Minimal audit log recording authorized disclosures of seller phone numbers.
+    Never stores the phone number or university email addresses.
+    """
+    viewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='contact_reveals_viewed',
+    )
+    seller = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='contact_reveals_received',
+    )
+    listing = models.ForeignKey(
+        Listing,
+        on_delete=models.CASCADE,
+        related_name='contact_reveal_logs',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['viewer', '-created_at']),
+            models.Index(fields=['viewer', 'seller', '-created_at']),
+            models.Index(fields=['created_at']),
+        ]
+
+    def __str__(self):
+        return f"ContactReveal #{self.id}: viewer={self.viewer_id} listing={self.listing_id}"
+
+
+class ContactAttemptLog(models.Model):
+    """
+    Rate-limit accounting log for contact reveal attempts (including denied/repeated attempts)
+    across multi-process PostgreSQL workers without storing personal phone numbers or emails.
+    """
+    viewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='contact_attempt_logs',
+    )
+    request_ip = models.GenericIPAddressField(null=True, blank=True)
+    was_disclosed = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['viewer', '-created_at']),
+            models.Index(fields=['request_ip', '-created_at']),
+            models.Index(fields=['created_at']),
+        ]
+
+    def __str__(self):
+        return f"ContactAttempt #{self.id}: viewer={self.viewer_id} disclosed={self.was_disclosed}"
+
+
+class ImageUploadAttemptLog(models.Model):
+    """
+    PostgreSQL rolling-window rate-limit log for listing image uploads/replacements.
+    Independent of OTP email and phone contact reveal quotas.
+    """
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='image_upload_attempt_logs',
+    )
+    listing = models.ForeignKey(
+        Listing,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='image_upload_attempt_logs',
+    )
+    request_ip = models.GenericIPAddressField(null=True, blank=True)
+    was_accepted = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['user', '-created_at']),
+            models.Index(fields=['created_at']),
+        ]
+
+    def __str__(self):
+        return f"ImageUploadAttempt #{self.id}: user={self.user_id} accepted={self.was_accepted}"

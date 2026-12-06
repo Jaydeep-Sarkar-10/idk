@@ -1,10 +1,24 @@
 from decimal import Decimal, InvalidOperation
+from django.db import transaction
 from django.db.models import Q
 from django.db.models.functions import Coalesce
-from rest_framework import generics, permissions
+from rest_framework import generics, permissions, status
 from rest_framework.exceptions import ValidationError, NotFound
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from accounts.permissions import IsVerifiedStudent
+from accounts.verification_service import get_client_ip
+from .contact_service import ContactAccessError, ContactRateLimitError, reveal_listing_phone
+from .image_service import (
+    ImageRateLimitError,
+    ImageValidationError,
+    mark_image_upload_accepted,
+    reserve_image_upload_attempt,
+    schedule_image_cleanup_after_commit,
+    validate_single_image_request,
+)
 from .models import Listing
 from .serializers import ListingSerializer
 from .permissions import IsSellerOrReadOnly
@@ -12,6 +26,7 @@ from .permissions import IsSellerOrReadOnly
 
 class ListingListCreateView(generics.ListCreateAPIView):
     serializer_class = ListingSerializer
+    parser_classes = (JSONParser, MultiPartParser, FormParser)
 
     def get_permissions(self):
         if self.request.method == 'POST':
@@ -22,7 +37,7 @@ class ListingListCreateView(generics.ListCreateAPIView):
         queryset = (
             Listing.objects
             .filter(status=Listing.Status.ACTIVE)
-            .select_related('seller')
+            .select_related('seller', 'seller__university')
             .annotate(effective_price=Coalesce('price', 'rental_price'))
         )
 
@@ -80,18 +95,67 @@ class ListingListCreateView(generics.ListCreateAPIView):
 
         return queryset
 
-    def perform_create(self, serializer):
-        serializer.save(seller=self.request.user)
+    def create(self, request, *args, **kwargs):
+        attempt_id = None
+        if getattr(request, 'FILES', None):
+            try:
+                attempt_id = reserve_image_upload_attempt(
+                    user=request.user,
+                    listing=None,
+                    client_ip=get_client_ip(request),
+                )
+                validate_single_image_request(request)
+            except ImageRateLimitError as exc:
+                response = Response(
+                    {'code': exc.code, 'detail': exc.message, 'retry_after': exc.retry_after},
+                    status=status.HTTP_429_TOO_MANY_REQUESTS,
+                )
+                if exc.retry_after is not None:
+                    response['Retry-After'] = str(exc.retry_after)
+                return response
+            except ImageValidationError as exc:
+                return Response({'image': [exc.message]}, status=status.HTTP_400_BAD_REQUEST)
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        listing = serializer.save(seller=self.request.user)
+        if attempt_id:
+            mark_image_upload_accepted(attempt_id, listing=listing)
+        headers = self.get_success_headers(serializer.data)
+        return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
 
 
 class ListingDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = ListingSerializer
-    queryset = Listing.objects.select_related('seller').all()
+    parser_classes = (JSONParser, MultiPartParser, FormParser)
+    queryset = Listing.objects.select_related('seller', 'seller__university').all()
+
+    def _is_unverified_owner_safety_request(self):
+        if self.request.method != 'PATCH':
+            return False
+        if getattr(self.request, 'FILES', None):
+            return False
+        try:
+            data = self.request.data
+        except Exception:
+            return False
+        if not isinstance(data, dict) or not data:
+            return False
+        keys = set(data.keys())
+        if not keys.issubset({'show_phone_number', 'remove_image', 'image'}):
+            return False
+        if 'show_phone_number' in keys and data.get('show_phone_number') not in (False, 'false', 'False', '0'):
+            return False
+        if 'remove_image' in keys and data.get('remove_image') not in (True, 'true', 'True', '1'):
+            return False
+        if 'image' in keys and data.get('image') is not None:
+            return False
+        return True
 
     def get_permissions(self):
         if self.request.method in permissions.SAFE_METHODS:
             return [permissions.AllowAny()]
-        if self.request.method == 'DELETE':
+        if self.request.method == 'DELETE' or self._is_unverified_owner_safety_request():
             return [permissions.IsAuthenticated(), IsSellerOrReadOnly()]
         return [permissions.IsAuthenticated(), IsVerifiedStudent(), IsSellerOrReadOnly()]
 
@@ -103,6 +167,69 @@ class ListingDetailView(generics.RetrieveUpdateDestroyAPIView):
                 raise NotFound('Listing not found.')
         return obj
 
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+
+        attempt_id = None
+        if getattr(request, 'FILES', None):
+            try:
+                attempt_id = reserve_image_upload_attempt(
+                    user=request.user,
+                    listing=instance,
+                    client_ip=get_client_ip(request),
+                )
+                validate_single_image_request(request)
+            except ImageRateLimitError as exc:
+                response = Response(
+                    {'code': exc.code, 'detail': exc.message, 'retry_after': exc.retry_after},
+                    status=status.HTTP_429_TOO_MANY_REQUESTS,
+                )
+                if exc.retry_after is not None:
+                    response['Retry-After'] = str(exc.retry_after)
+                return response
+            except ImageValidationError as exc:
+                return Response({'image': [exc.message]}, status=status.HTTP_400_BAD_REQUEST)
+
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        updated = serializer.save()
+        if attempt_id:
+            mark_image_upload_accepted(attempt_id, listing=updated)
+        return Response(serializer.data)
+
+    def perform_destroy(self, instance):
+        with transaction.atomic():
+            locked = Listing.objects.select_for_update().get(pk=instance.pk)
+            old_name = locked.image.name if locked.image else None
+            old_storage = locked.image.storage if locked.image else None
+            locked.delete()
+            if old_name:
+                schedule_image_cleanup_after_commit(old_storage, old_name)
+
+
+class ListingImageDeleteView(APIView):
+    """
+    Explicit owner-only endpoint to remove a listing's product photograph.
+    Accessible to unverified owners for privacy/safety.
+    """
+    permission_classes = [permissions.IsAuthenticated, IsSellerOrReadOnly]
+
+    def delete(self, request, pk):
+        listing = generics.get_object_or_404(Listing, pk=pk)
+        self.check_object_permissions(request, listing)
+
+        with transaction.atomic():
+            locked = Listing.objects.select_for_update().get(pk=listing.pk)
+            old_name = locked.image.name if locked.image else None
+            old_storage = locked.image.storage if locked.image else None
+            if old_name:
+                locked.image = None
+                locked.save(update_fields=['image', 'updated_at'])
+                schedule_image_cleanup_after_commit(old_storage, old_name)
+
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class MyListingsView(generics.ListAPIView):
     serializer_class = ListingSerializer
@@ -112,6 +239,43 @@ class MyListingsView(generics.ListAPIView):
         return (
             Listing.objects
             .filter(seller=self.request.user)
-            .select_related('seller')
+            .select_related('seller', 'seller__university')
             .order_by('-created_at')
         )
+
+
+class ListingContactView(APIView):
+    """
+    Protected contact disclosure endpoint returning the seller's mobile number
+    only to eligible, verified students from the same university when consented.
+    """
+    permission_classes = [permissions.IsAuthenticated, IsVerifiedStudent]
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response['Cache-Control'] = 'private, no-store'
+        response['Pragma'] = 'no-cache'
+        return response
+
+    def post(self, request, pk):
+        try:
+            mobile_number = reveal_listing_phone(
+                user=request.user,
+                listing_id=pk,
+                client_ip=get_client_ip(request),
+            )
+            return Response(
+                {'mobile_number': mobile_number},
+                status=status.HTTP_200_OK,
+            )
+        except ContactAccessError as exc:
+            payload = {
+                'code': exc.code,
+                'detail': exc.message,
+            }
+            if exc.retry_after is not None:
+                payload['retry_after'] = exc.retry_after
+            response = Response(payload, status=exc.status_code)
+            if isinstance(exc, ContactRateLimitError) and exc.retry_after is not None:
+                response['Retry-After'] = str(exc.retry_after)
+            return response

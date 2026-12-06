@@ -1,17 +1,33 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../../components/common/Button';
 import { categories } from '../../data/categories';
 import { listingsAPI } from '../../api/listings';
-import { AlertCircle, CheckCircle2, Image as ImageIcon, Check, ArrowRight } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ImagePlus,
+  Upload,
+  Trash2,
+  RefreshCw,
+  Check,
+  ArrowRight,
+  MessageSquare,
+  Phone,
+  Lock,
+} from 'lucide-react';
 import './CreateListing.css';
 
 const STEPS = [
   { number: 1, label: 'Item Details' },
   { number: 2, label: 'Pricing & Description' },
-  { number: 3, label: 'Photos' },
+  { number: 3, label: 'Photo & Contact' },
 ];
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const ALLOWED_EXT_RE = /\.(jpe?g|png|webp)$/i;
 
 const extractErrorMessage = (err) => {
   if (!err) return 'Failed to publish listing. Please try again.';
@@ -34,7 +50,12 @@ const extractErrorMessage = (err) => {
 
 export default function CreateListing() {
   const navigate = useNavigate();
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
+
+  useEffect(() => {
+    refreshUser();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [step, setStep] = useState(1);
   const [type, setType] = useState('SELL');
@@ -44,10 +65,77 @@ export default function CreateListing() {
   const [rentalPrice, setRentalPrice] = useState('');
   const [securityDeposit, setSecurityDeposit] = useState('');
   const [description, setDescription] = useState('');
+  const [showPhoneNumber, setShowPhoneNumber] = useState(false);
+
+  const [selectedImage, setSelectedImage] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [imageError, setImageError] = useState('');
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!selectedImage) {
+      setPreviewUrl('');
+      return undefined;
+    }
+    const objUrl = URL.createObjectURL(selectedImage);
+    setPreviewUrl(objUrl);
+    return () => {
+      URL.revokeObjectURL(objUrl);
+    };
+  }, [selectedImage]);
+
+  const hasValidMobile = Boolean(user?.mobile_number && /^\d{10}$/.test(user.mobile_number));
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  const handleCandidateFiles = (fileList) => {
+    setImageError('');
+    if (!fileList || fileList.length === 0) return;
+
+    if (fileList.length > 1) {
+      setImageError('Only one product photograph can be added per listing.');
+      return;
+    }
+
+    const file = fileList[0];
+    if (file.size === 0) {
+      setImageError('Selected file is empty. Please choose a valid JPG, PNG, or WebP photo.');
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setImageError('Photo size must not exceed 5 MB.');
+      return;
+    }
+    const typeOk = ALLOWED_MIME_TYPES.includes(file.type) || ALLOWED_EXT_RE.test(file.name);
+    if (!typeOk) {
+      setImageError('Only JPG, PNG, and WebP photographs are supported.');
+      return;
+    }
+
+    setSelectedImage(file);
+  };
+
+  const handleFileInputChange = (e) => {
+    handleCandidateFiles(e.target.files);
+    e.target.value = '';
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setIsDragging(false);
+    handleCandidateFiles(e.dataTransfer?.files);
+  };
+
+  const handleRemoveSelectedImage = () => {
+    setSelectedImage(null);
+    setImageError('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
 
   const handleStepSubmit = async (e) => {
     e.preventDefault();
@@ -94,11 +182,14 @@ export default function CreateListing() {
       return;
     }
 
-    const payload = {
+    if (submitting) return;
+
+    const baseFields = {
       title: title.trim(),
       description: description.trim(),
       category,
       listing_type: type,
+      show_phone_number: hasValidMobile ? Boolean(showPhoneNumber) : false,
       ...(type === 'SELL'
         ? { price: Number(price).toFixed(2) }
         : {
@@ -107,9 +198,19 @@ export default function CreateListing() {
           }),
     };
 
+    let requestBody = baseFields;
+    if (selectedImage) {
+      const formData = new FormData();
+      Object.entries(baseFields).forEach(([key, val]) => {
+        formData.append(key, String(val));
+      });
+      formData.append('image', selectedImage);
+      requestBody = formData;
+    }
+
     try {
       setSubmitting(true);
-      const created = await listingsAPI.createListing(payload);
+      const created = await listingsAPI.createListing(requestBody);
       setSuccess('Listing published successfully! Redirecting...');
       setTimeout(() => {
         navigate(`/product/${created.id}`);
@@ -118,6 +219,10 @@ export default function CreateListing() {
       if (err?.code === 'student_verification_required') {
         await refreshUser();
         navigate('/verify-student?next=/sell', { state: { from: '/sell' } });
+        return;
+      }
+      if (err?.status === 429 || err?.code === 'upload_rate_limit_exceeded') {
+        setError(err?.detail || 'Too many upload attempts. Please wait and try again.');
         return;
       }
       setError(extractErrorMessage(err));
@@ -325,17 +430,172 @@ export default function CreateListing() {
 
           {step === 3 && (
             <div className="form-step">
-              <h2 className="form-step-heading">Photos</h2>
-              <div className="upload-placeholder-card" aria-label="Photo upload unavailable">
-                <div className="upload-placeholder-icon">
-                  <ImageIcon size={28} aria-hidden="true" />
-                </div>
-                <p className="upload-placeholder-title">Photo uploads are currently unavailable</p>
-                <p className="upload-placeholder-desc">
-                  You can publish your listing right now without photos. Review your details and click
-                  Publish Listing below.
-                </p>
+              <div className="photo-step-header">
+                <h2 className="form-step-heading" style={{ marginBottom: 0 }}>
+                  Product Photo &amp; Contact Preferences
+                </h2>
+                <span className={`photo-count-badge ${selectedImage ? 'filled' : ''}`}>
+                  {selectedImage ? '1/1 Photo Selected' : '0/1 Photo Added'}
+                </span>
               </div>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="visually-hidden"
+                onChange={handleFileInputChange}
+                aria-label="Choose product photograph"
+              />
+
+              {imageError && (
+                <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--space-4)' }}>
+                  <AlertCircle size={16} aria-hidden="true" />
+                  <span>{imageError}</span>
+                </div>
+              )}
+
+              {!selectedImage ? (
+                <div
+                  className={`upload-dropzone ${isDragging ? 'dragging' : ''}`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragging(true);
+                  }}
+                  onDragLeave={() => setIsDragging(false)}
+                  onDrop={handleDrop}
+                >
+                  <div className="upload-dropzone-icon" aria-hidden="true">
+                    <ImagePlus size={28} />
+                  </div>
+                  <p className="upload-dropzone-title">Add one product photograph (optional)</p>
+                  <p className="upload-dropzone-desc">
+                    Drag and drop a single photo here, or choose from your device. Supported formats: JPG, PNG, WebP · Max size: 5 MB · Automatically compressed to WebP.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload size={15} aria-hidden="true" />
+                    <span>Choose Photo</span>
+                  </Button>
+                </div>
+              ) : (
+                <div className="upload-preview-card">
+                  <div className="upload-preview-frame">
+                    {previewUrl && (
+                      <img
+                        src={previewUrl}
+                        alt="Selected product preview"
+                        className="upload-preview-img"
+                      />
+                    )}
+                  </div>
+                  <div className="upload-preview-footer">
+                    <div className="upload-preview-meta">
+                      <strong className="upload-preview-name">{selectedImage.name}</strong>
+                      <span className="upload-preview-size">
+                        {(selectedImage.size / (1024 * 1024)).toFixed(2)} MB
+                      </span>
+                    </div>
+                    <div className="upload-preview-actions">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={submitting}
+                      >
+                        <RefreshCw size={14} aria-hidden="true" />
+                        <span>Replace Photo</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="danger"
+                        size="sm"
+                        onClick={handleRemoveSelectedImage}
+                        disabled={submitting}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                        <span>Remove Photo</span>
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <section className="contact-prefs-card" aria-labelledby="contact-prefs-heading">
+                <h3 id="contact-prefs-heading" className="contact-prefs-title">
+                  Contact Preferences
+                </h3>
+
+                <div className="contact-pref-item">
+                  <div className="contact-pref-icon" aria-hidden="true">
+                    <MessageSquare size={18} />
+                  </div>
+                  <div className="contact-pref-content">
+                    <strong className="contact-pref-label">In-app chat</strong>
+                    <p className="contact-pref-desc">
+                      Always available according to verified student chat eligibility rules.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="contact-pref-divider" />
+
+                <div className="contact-pref-item">
+                  <div className="contact-pref-icon contact-pref-icon-phone" aria-hidden="true">
+                    <Phone size={18} />
+                  </div>
+                  <div className="contact-pref-content">
+                    {hasValidMobile ? (
+                      <>
+                        <div className="contact-pref-toggle-row">
+                          <label htmlFor="allow-phone-contact" className="contact-pref-label">
+                            Allow direct phone contact
+                          </label>
+                          <label className="contact-switch">
+                            <input
+                              id="allow-phone-contact"
+                              type="checkbox"
+                              checked={showPhoneNumber}
+                              onChange={(e) => setShowPhoneNumber(e.target.checked)}
+                            />
+                            <span className="contact-switch-slider" aria-hidden="true" />
+                          </label>
+                        </div>
+                        <p className="contact-pref-desc">
+                          Allow verified students from your university to reveal your phone number and contact you directly.
+                        </p>
+                        <div className="contact-pref-privacy-note">
+                          <Lock size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                          <span>
+                            Buyers who reveal your number may retain it. Disabling phone sharing later prevents future reveals but cannot retract previously disclosed numbers. Your university email is never shared, and phone numbers are not independently verified.
+                          </span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <strong className="contact-pref-label">Allow direct phone contact</strong>
+                        <p className="contact-pref-desc">
+                          Add a mobile number to your profile to enable direct phone contact. You can still publish this listing using in-app chat only.
+                        </p>
+                        <div style={{ marginTop: 'var(--space-2)' }}>
+                          <Link
+                            to="/profile"
+                            state={{ from: '/sell' }}
+                            className="contact-profile-link"
+                          >
+                            Add Mobile Number in Profile
+                          </Link>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </section>
             </div>
           )}
 

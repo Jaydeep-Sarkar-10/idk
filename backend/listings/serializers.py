@@ -1,12 +1,29 @@
 from decimal import Decimal
+from django.contrib.auth import get_user_model
+from django.db import transaction
 from rest_framework import serializers
+from .contact_service import is_listing_phone_contact_available, is_valid_mobile_number
+from .image_service import (
+    ImageValidationError,
+    delete_stored_image,
+    schedule_image_cleanup_after_commit,
+    validate_and_process_listing_image,
+    validate_single_image_request,
+)
 from .models import Listing
+
+User = get_user_model()
 
 
 class ListingSerializer(serializers.ModelSerializer):
     seller_id = serializers.IntegerField(source='seller.id', read_only=True)
     seller_username = serializers.CharField(source='seller.username', read_only=True)
     seller_verified = serializers.BooleanField(source='seller.is_student_verified', read_only=True)
+    seller_university = serializers.SerializerMethodField()
+    phone_contact_available = serializers.SerializerMethodField()
+    image = serializers.FileField(write_only=True, required=False, allow_null=True)
+    remove_image = serializers.BooleanField(write_only=True, required=False, default=False)
+    image_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Listing
@@ -15,6 +32,7 @@ class ListingSerializer(serializers.ModelSerializer):
             'seller_id',
             'seller_username',
             'seller_verified',
+            'seller_university',
             'title',
             'description',
             'category',
@@ -23,10 +41,56 @@ class ListingSerializer(serializers.ModelSerializer):
             'rental_price',
             'security_deposit',
             'status',
+            'show_phone_number',
+            'phone_contact_available',
+            'image',
+            'remove_image',
+            'image_url',
             'created_at',
             'updated_at',
         )
-        read_only_fields = ('id', 'seller_id', 'seller_username', 'seller_verified', 'created_at', 'updated_at')
+        read_only_fields = (
+            'id',
+            'seller_id',
+            'seller_username',
+            'seller_verified',
+            'seller_university',
+            'phone_contact_available',
+            'image_url',
+            'created_at',
+            'updated_at',
+        )
+
+    def get_seller_university(self, obj):
+        seller = getattr(obj, 'seller', None)
+        if not seller or not seller.is_student_verified:
+            return None
+        uni = getattr(seller, 'university', None)
+        if not uni or not uni.is_active:
+            return None
+        return uni.name
+
+    def get_phone_contact_available(self, obj):
+        request = self.context.get('request')
+        viewer = request.user if request else None
+        return is_listing_phone_contact_available(obj, viewer=viewer)
+
+    def get_image_url(self, obj):
+        if not obj.image:
+            return None
+        url = obj.image.url
+        request = self.context.get('request')
+        return request.build_absolute_uri(url) if request else url
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        is_owner = bool(
+            request and request.user.is_authenticated and request.user.id == instance.seller_id
+        )
+        if not is_owner:
+            data.pop('show_phone_number', None)
+        return data
 
     def validate_title(self, value):
         cleaned = value.strip() if value else ''
@@ -87,4 +151,106 @@ class ListingSerializer(serializers.ModelSerializer):
         else:
             raise serializers.ValidationError({'listing_type': 'Listing type must be SELL or RENT.'})
 
+        request = self.context.get('request')
+        if attrs.get('show_phone_number') is True:
+            acting_user = request.user if request and request.user.is_authenticated else None
+            if acting_user is None and instance is not None:
+                acting_user = instance.seller
+            if acting_user is not None:
+                fresh_user = (
+                    User.objects.select_related('university')
+                    .filter(pk=acting_user.pk)
+                    .first()
+                )
+                if (
+                    not fresh_user
+                    or not fresh_user.is_active
+                    or not fresh_user.is_student_verified
+                    or not fresh_user.university_id
+                    or not fresh_user.university.is_active
+                ):
+                    raise serializers.ValidationError({
+                        'show_phone_number': 'Please verify your university email before enabling direct phone contact.'
+                    })
+                if not is_valid_mobile_number(fresh_user.mobile_number):
+                    raise serializers.ValidationError({
+                        'show_phone_number': 'Add a mobile number to your profile to enable direct phone contact.'
+                    })
+
+        try:
+            validate_single_image_request(request)
+        except ImageValidationError as exc:
+            raise serializers.ValidationError({'image': exc.message})
+
+        remove_image = bool(attrs.get('remove_image'))
+        has_image_key = 'image' in attrs
+        raw_image = attrs.get('image')
+
+        if remove_image and has_image_key and raw_image is not None:
+            raise serializers.ValidationError({
+                'image': 'Cannot upload a new image and remove the existing image in the same request.'
+            })
+
+        if has_image_key and raw_image is not None:
+            try:
+                attrs['image'] = validate_and_process_listing_image(raw_image)
+            except ImageValidationError as exc:
+                raise serializers.ValidationError({'image': exc.message})
+
         return attrs
+
+    def create(self, validated_data):
+        validated_data.pop('remove_image', None)
+        processed_image = validated_data.pop('image', None)
+        listing = Listing(**validated_data)
+        saved_image_name = None
+        storage = listing.image.storage
+
+        try:
+            with transaction.atomic():
+                if processed_image is not None:
+                    listing.image.save(processed_image.name, processed_image, save=False)
+                    saved_image_name = listing.image.name
+                listing.save()
+        except Exception:
+            if saved_image_name:
+                delete_stored_image(storage, saved_image_name)
+            raise
+
+        return listing
+
+    def update(self, instance, validated_data):
+        remove_image = bool(validated_data.pop('remove_image', False))
+        has_image_key = 'image' in validated_data
+        processed_image = validated_data.pop('image', None)
+        wants_remove = remove_image or (has_image_key and processed_image is None)
+
+        new_saved_name = None
+        old_name = None
+        storage = instance.image.storage
+
+        try:
+            with transaction.atomic():
+                locked = Listing.objects.select_for_update().get(pk=instance.pk)
+                old_name = locked.image.name if locked.image else None
+                storage = locked.image.storage
+
+                for attr, val in validated_data.items():
+                    setattr(locked, attr, val)
+
+                if processed_image is not None:
+                    locked.image.save(processed_image.name, processed_image, save=False)
+                    new_saved_name = locked.image.name
+                elif wants_remove:
+                    locked.image = None
+
+                locked.save()
+
+                if (processed_image is not None or wants_remove) and old_name and old_name != new_saved_name:
+                    schedule_image_cleanup_after_commit(storage, old_name)
+
+                return locked
+        except Exception:
+            if new_saved_name and new_saved_name != old_name:
+                delete_stored_image(storage, new_saved_name)
+            raise

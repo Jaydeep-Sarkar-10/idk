@@ -11,17 +11,23 @@ const getAuthHeaders = (includeJson = true) => {
 };
 
 async function requestWithAuth(url, options = {}) {
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const doFetch = () =>
     fetch(url, {
       ...options,
       headers: {
-        ...getAuthHeaders(options.body !== undefined),
+        ...getAuthHeaders(options.body !== undefined && !isFormData),
         ...(options.headers || {}),
       },
       credentials: 'include',
     });
 
-  let res = await doFetch();
+  let res;
+  try {
+    res = await doFetch();
+  } catch {
+    throw { status: 0, code: 'network_error', detail: 'Network error. Please check your connection and try again.' };
+  }
 
   // Refresh access token once on 401 if a refresh cookie is available
   if (res.status === 401 && localStorage.getItem('access_token')) {
@@ -42,7 +48,16 @@ async function requestWithAuth(url, options = {}) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw data;
+    const retryAfterHeader = res.headers.get('Retry-After');
+    const errObj = typeof data === 'object' && data !== null ? { ...data } : { detail: 'Request failed.' };
+    errObj.status = res.status;
+    if (retryAfterHeader && !errObj.retry_after) {
+      const parsedRetry = parseInt(retryAfterHeader, 10);
+      if (!Number.isNaN(parsedRetry)) {
+        errObj.retry_after = parsedRetry;
+      }
+    }
+    throw errObj;
   }
   return data;
 }
@@ -96,21 +111,34 @@ export const listingsAPI = {
 
   /**
    * Create a new listing as the authenticated user.
+   * Accepts a plain object (JSON) or FormData (multipart/form-data when an image is attached).
    */
   async createListing(payload) {
+    const body = payload instanceof FormData ? payload : JSON.stringify(payload);
     return requestWithAuth(`${API_BASE_URL}/api/listings/`, {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body,
     });
   },
 
   /**
    * Update an existing listing (owner only).
+   * Accepts a plain object (JSON) or FormData (multipart/form-data for image replacement).
    */
   async updateListing(id, payload) {
+    const body = payload instanceof FormData ? payload : JSON.stringify(payload);
     return requestWithAuth(`${API_BASE_URL}/api/listings/${id}/`, {
       method: 'PATCH',
-      body: JSON.stringify(payload),
+      body,
+    });
+  },
+
+  /**
+   * Explicitly remove the product photograph from a listing (owner only).
+   */
+  async removeListingImage(id) {
+    return requestWithAuth(`${API_BASE_URL}/api/listings/${id}/image/`, {
+      method: 'DELETE',
     });
   },
 
@@ -129,6 +157,17 @@ export const listingsAPI = {
   async getMyListings() {
     return requestWithAuth(`${API_BASE_URL}/api/listings/my-listings/`, {
       method: 'GET',
+    });
+  },
+
+  /**
+   * Explicitly reveal the seller's mobile number for an eligible listing.
+   * Never prefetch or cache the returned number.
+   */
+  async revealSellerPhone(listingId) {
+    return requestWithAuth(`${API_BASE_URL}/api/listings/${listingId}/contact/`, {
+      method: 'POST',
+      cache: 'no-store',
     });
   },
 };

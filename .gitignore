@@ -39,3 +39,6 @@ backend/firebase-adminsdk.json
 
 # Database
 backend/db.sqlite3
+
+# Local uploaded media
+backend/media/

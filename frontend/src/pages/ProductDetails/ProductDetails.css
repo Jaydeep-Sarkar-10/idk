@@ -292,3 +292,338 @@
     position: static;
   }
 }
+
+.seller-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.seller-verified-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  background-color: rgba(62, 90, 63, 0.14);
+  border: 1px solid rgba(62, 90, 63, 0.35);
+  color: #1F4E23;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.seller-uni-name {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.pdetails-actions {
+  flex-wrap: wrap;
+}
+
+.pdetails-phone-btn {
+  border-color: #3E5A3F;
+  color: #1F2A1F;
+  background-color: rgba(217, 199, 163, 0.28);
+}
+
+.pdetails-phone-btn:hover:not(:disabled) {
+  background-color: rgba(217, 199, 163, 0.5);
+  border-color: #B08D57;
+}
+
+/* Revealed Phone Card (Forest Green & Champagne) */
+.pdetails-phone-revealed-card {
+  background: linear-gradient(160deg, #0B0F0D 0%, #1F2A1F 100%);
+  border: 1px solid #3E5A3F;
+  border-radius: var(--radius-xl);
+  padding: var(--space-5);
+  color: #F4EFE6;
+  box-shadow: var(--shadow-sm);
+}
+
+.revealed-phone-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.revealed-phone-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #8CA98C;
+}
+
+.revealed-hide-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(140, 169, 140, 0.35);
+  background: transparent;
+  color: #D9C7A3;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.revealed-hide-btn:hover {
+  background: rgba(62, 90, 63, 0.35);
+}
+
+.revealed-hide-btn:focus-visible,
+.revealed-call-link:focus-visible,
+.revealed-copy-btn:focus-visible {
+  outline: 2px solid #B08D57;
+  outline-offset: 2px;
+}
+
+.revealed-phone-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.4rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #D9C7A3;
+  margin-bottom: var(--space-4);
+}
+
+.revealed-phone-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.revealed-call-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background-color: #D9C7A3;
+  color: #0B0F0D;
+  border: 1px solid #B08D57;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.revealed-call-link:hover {
+  background-color: #E5D6B8;
+}
+
+.revealed-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background-color: rgba(62, 90, 63, 0.4);
+  color: #D9C7A3;
+  border: 1px solid rgba(140, 169, 140, 0.4);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.revealed-copy-btn:hover {
+  background-color: rgba(62, 90, 63, 0.65);
+}
+
+.revealed-clipboard-note {
+  margin-top: var(--space-3);
+  font-size: var(--font-size-xs);
+  color: #FBD5D5;
+}
+
+.revealed-privacy-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: var(--space-3);
+  font-size: var(--font-size-xs);
+  color: #8CA98C;
+  line-height: 1.45;
+}
+
+/* Owner Contact Preferences Card */
+.pdetails-owner-contact-card {
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-5);
+}
+
+.owner-contact-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.owner-contact-title {
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  color: var(--color-text-main);
+}
+
+.owner-contact-status {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  margin-top: 2px;
+}
+
+.owner-pref-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  font-size: 0.72rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.owner-pref-pill.enabled {
+  background-color: rgba(62, 90, 63, 0.14);
+  color: #1F4E23;
+  border: 1px solid rgba(62, 90, 63, 0.35);
+}
+
+.owner-pref-pill.private {
+  background-color: rgba(176, 141, 87, 0.14);
+  color: #7A541C;
+  border: 1px solid rgba(176, 141, 87, 0.4);
+}
+
+.owner-contact-privacy {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-subtle);
+  line-height: 1.5;
+  margin-bottom: var(--space-4);
+}
+
+.owner-missing-phone {
+  background-color: var(--color-bg-base);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.owner-profile-cta {
+  display: inline-block;
+  margin-top: 6px;
+  font-weight: 700;
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+@media (max-width: 520px) {
+  .revealed-phone-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Single Product Photo Display & Owner Photo Controls */
+.pdetails-single-img-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background-color: #0B0F0D;
+  cursor: zoom-in;
+}
+
+.pdetails-single-img-btn:focus-visible {
+  outline: 3px solid #B08D57;
+  outline-offset: -3px;
+}
+
+.pdetails-single-img {
+  display: block;
+  width: 100%;
+  max-height: 520px;
+  object-fit: contain;
+  background-color: #0B0F0D;
+}
+
+.pdetails-owner-photo-bar {
+  margin-top: var(--space-3);
+  padding: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+}
+
+.owner-photo-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.pdetails-lightbox {
+  border: none;
+  padding: 0;
+  max-width: min(92vw, 1100px);
+  max-height: 90dvh;
+  margin: auto;
+  background: #0B0F0D;
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+}
+
+.pdetails-lightbox::backdrop {
+  background: rgba(11, 15, 13, 0.82);
+}
+
+.pdetails-lightbox-inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+}
+
+.pdetails-lightbox-img {
+  max-width: 100%;
+  max-height: 82dvh;
+  object-fit: contain;
+  display: block;
+}
+
+.pdetails-lightbox-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-full);
+  background: rgba(31, 42, 31, 0.9);
+  color: #D9C7A3;
+  border: 1px solid #3E5A3F;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.pdetails-lightbox-close:hover {
+  background: #3E5A3F;
+}
