@@ -83,6 +83,9 @@ export const listingsAPI = {
     if (params.listing_type && params.listing_type !== 'ALL') {
       query.set('listing_type', params.listing_type);
     }
+    if (params.seller_id !== undefined && params.seller_id !== null && String(params.seller_id).trim() !== '') {
+      query.set('seller_id', String(params.seller_id).trim());
+    }
     if (params.search && params.search.trim()) {
       query.set('search', params.search.trim());
     }

@@ -80,6 +80,19 @@ class ListingListCreateView(generics.ListCreateAPIView):
 
         params = self.request.query_params
 
+        # Filter by seller_id (positive integers only; invalid values rejected with HTTP 400)
+        raw_seller_id = params.get('seller_id', '').strip()
+        if raw_seller_id:
+            try:
+                seller_id = int(raw_seller_id)
+            except (TypeError, ValueError):
+                raise ValidationError({'seller_id': 'seller_id must be a positive integer.'})
+            if seller_id < 1:
+                raise ValidationError({'seller_id': 'seller_id must be a positive integer.'})
+            if seller_id > 9223372036854775807:
+                return queryset.none()
+            queryset = queryset.filter(seller_id=seller_id)
+
         # Search by title and description across the full eligible dataset
         search = (params.get('search') or params.get('q') or '').strip()
         if search:

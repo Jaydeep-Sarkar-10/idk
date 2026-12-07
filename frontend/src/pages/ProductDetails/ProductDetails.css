@@ -232,6 +232,51 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.seller-name-link {
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  color: var(--color-text-main);
+  text-decoration: none;
+  width: fit-content;
+  border-radius: var(--radius-xs);
+  transition: color var(--transition-fast);
+}
+
+.seller-name-link:hover {
+  color: #3E5A3F;
+  text-decoration: underline;
+}
+
+.seller-profile-cta {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid #3E5A3F;
+  background-color: #1F2A1F;
+  color: #D9C7A3;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.seller-profile-cta:hover {
+  background-color: #3E5A3F;
+  border-color: #B08D57;
+  color: #F8F3EA;
+}
+
+.seller-profile-cta:focus-visible,
+.seller-name-link:focus-visible {
+  outline: 2px solid #B08D57;
+  outline-offset: 2px;
 }
 
 .seller-avatar {

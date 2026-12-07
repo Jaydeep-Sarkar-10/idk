@@ -1,4 +1,5 @@
-const API_BASE_URL = 'http://localhost:8000/api/accounts';
+const API_ORIGIN = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+const API_BASE_URL = `${API_ORIGIN}/api/accounts`;
 
 export const authAPI = {
   async signup(data) {
@@ -149,6 +150,39 @@ export const authAPI = {
     });
     if (!res.ok) throw new Error('Failed to load universities');
     return res.json();
+  },
+
+  async getPublicSeller(sellerId, options = {}) {
+    const rawId = sellerId !== undefined && sellerId !== null ? String(sellerId).trim() : '';
+    if (!/^\d+$/.test(rawId) || Number(rawId) < 1) {
+      throw { status: 404, detail: 'This seller profile is unavailable.' };
+    }
+
+    let res;
+    try {
+      res = await fetch(`${API_BASE_URL}/sellers/${rawId}/`, {
+        method: 'GET',
+        credentials: 'include',
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError' || options.signal?.aborted) {
+        throw err;
+      }
+      throw {
+        status: 0,
+        code: 'network_error',
+        detail: 'Network error. Please check your connection and try again.',
+      };
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const errObj = typeof data === 'object' && data !== null ? { ...data } : { detail: 'Unable to load seller profile.' };
+      errObj.status = res.status;
+      throw errObj;
+    }
+    return data;
   },
 
   async getStudentStatus() {

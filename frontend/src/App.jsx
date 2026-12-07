@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { Navbar } from './components/layout/Navbar';
 import Home from './pages/Home';
 import Marketplace from './pages/Marketplace';
+import SellerProfile from './pages/SellerProfile';
 import ProductDetails from './pages/ProductDetails';
 import CreateListing from './pages/CreateListing';
 import MyListings from './pages/MyListings';
@@ -33,6 +34,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/marketplace" element={<Marketplace />} />
+              <Route path="/seller/:id" element={<SellerProfile />} />
               <Route path="/product/:id" element={<ProductDetails />} />
               <Route path="/requests" element={<Requests />} />
               <Route path="/requests/:id" element={<RequestDetails />} />

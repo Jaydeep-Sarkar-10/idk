@@ -1,4 +1,5 @@
 import { listingsAPI } from '../api/listings';
+import { authAPI } from '../api/auth';
 
 const formatRelativeTime = (isoString) => {
   if (!isoString) return 'Recently';
@@ -74,5 +75,8 @@ export const api = {
   getProduct: async (id) => {
     const listing = await listingsAPI.getListing(id);
     return mapListingToProduct(listing);
+  },
+  getPublicSeller: async (sellerId, options = {}) => {
+    return authAPI.getPublicSeller(sellerId, options);
   },
 };

@@ -27,6 +27,7 @@ import {
   Check,
   EyeOff,
   Pencil,
+  ChevronRight,
 } from 'lucide-react';
 import './ProductDetails.css';
 
@@ -675,7 +676,13 @@ export default function ProductDetails() {
             </div>
             <div className="seller-info">
               <span className="seller-eyebrow">Listed by</span>
-              <strong className="seller-name">{sellerDisplayName}</strong>
+              {product.seller_id ? (
+                <Link to={`/seller/${product.seller_id}`} className="seller-name-link">
+                  {sellerDisplayName}
+                </Link>
+              ) : (
+                <strong className="seller-name">{sellerDisplayName}</strong>
+              )}
               <div className="seller-meta-row">
                 {product.seller_verified ? (
                   <span className="seller-verified-pill">
@@ -690,6 +697,12 @@ export default function ProductDetails() {
                 )}
               </div>
             </div>
+            {product.seller_id && (
+              <Link to={`/seller/${product.seller_id}`} className="seller-profile-cta">
+                <span>View Seller Profile</span>
+                <ChevronRight size={15} aria-hidden="true" />
+              </Link>
+            )}
           </section>
 
           {isOwner && (

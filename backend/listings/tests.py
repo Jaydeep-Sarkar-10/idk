@@ -2304,3 +2304,54 @@ class ListingPaginationTests(TestCase):
             f"unpaginated={{items:{len(full_qs)},bytes:{full_bytes},queries:{len(unpaginated_ctx)},ms:{unpaginated_ms:.2f}}} "
             f"paginated={{items:{len(data['results'])},bytes:{paginated_bytes},queries:{len(paginated_ctx)},ms:{paginated_ms:.2f}}}"
         )
+
+    def test_seller_id_filtering_pagination_privacy_and_validation(self):
+        self._seed_listings(total_sell=18, total_rent=10)
+        # seller_a gets even sell_items (9) + all rent_items (10) = 19 active listings; seller_b gets 9 active listings
+
+        # Filters strictly to seller_a's active listings, paginated (12 + 7 = 19)
+        p1 = self.client.get(f'/api/listings/?seller_id={self.seller_a.id}&page=1')
+        p2 = self.client.get(f'/api/listings/?seller_id={self.seller_a.id}&page=2')
+        self.assertEqual(p1.status_code, status.HTTP_200_OK)
+        self.assertEqual(p1.json()['count'], 19)
+        self.assertEqual(len(p1.json()['results']), 12)
+        self.assertEqual(len(p2.json()['results']), 7)
+        all_returned = p1.json()['results'] + p2.json()['results']
+        self.assertTrue(all(item['seller_id'] == self.seller_a.id for item in all_returned))
+        self.assertTrue(all(item['status'] == 'ACTIVE' for item in all_returned))
+
+        # Combined seller_id + listing_type + search + sort
+        rent_only = self.client.get(
+            f'/api/listings/?seller_id={self.seller_a.id}&listing_type=RENT&sort=lowest_price'
+        ).json()
+        self.assertEqual(rent_only['count'], 10)
+        self.assertTrue(all(x['listing_type'] == 'RENT' and x['seller_id'] == self.seller_a.id for x in rent_only['results']))
+
+        search_only = self.client.get(
+            f'/api/listings/?seller_id={self.seller_a.id}&search=Quantum'
+        ).json()
+        self.assertEqual(search_only['count'], 1)
+        self.assertEqual(search_only['results'][0]['seller_id'], self.seller_a.id)
+
+        # Suspended and nonexistent sellers return empty results (never leaking suspended listings)
+        suspended_res = self.client.get(f'/api/listings/?seller_id={self.suspended_seller.id}')
+        self.assertEqual(suspended_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(suspended_res.json()['count'], 0)
+        self.assertEqual(suspended_res.json()['results'], [])
+
+        overflow_res = self.client.get('/api/listings/?seller_id=99999999999999999999999')
+        self.assertEqual(overflow_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(overflow_res.json()['count'], 0)
+
+        # Malformed, zero, negative, and lookup-like seller_id values return 400 (never 500)
+        for bad_id in ('0', '-1', 'abc', '1.5', '1__gt'):
+            bad_res = self.client.get(f'/api/listings/?seller_id={bad_id}')
+            self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST, msg=f'Expected 400 for {bad_id}')
+
+        # Query count stays bounded at 2 regardless of page size
+        with self.assertNumQueries(2):
+            res_small = self.client.get(f'/api/listings/?seller_id={self.seller_a.id}&page_size=5')
+        self.assertEqual(len(res_small.json()['results']), 5)
+        with self.assertNumQueries(2):
+            res_large = self.client.get(f'/api/listings/?seller_id={self.seller_a.id}&page_size=15')
+        self.assertEqual(len(res_large.json()['results']), 15)

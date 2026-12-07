@@ -1054,16 +1054,50 @@ Sasta OLX uses bounded server-side page-number pagination on the public Marketpl
 
 ---
 
+# 31. Public Seller Profiles
+
+Sasta OLX provides public seller storefronts at `/seller/:id` backed by the existing `accounts.User`, `accounts.University`, and `listings.Listing` models without extra database tables or migrations.
+
+### 31.1 Public Seller Profile API & Eligibility Policy
+
+* **Endpoint**: `GET /api/accounts/sellers/<int:seller_id>/` (`AllowAny`, works for guests, unverified users, and verified students).
+* **Serializer (`PublicSellerSerializer` in `accounts/serializers.py`)**: Uses an explicit field allowlist (`id`, `username`, `is_student_verified`, `university`, `member_since`, `listing_stats`).
+* **Approved Public Fields**: `id`, `username`, `is_student_verified` (strictly `user.is_active and user.is_student_verified and university.is_active`), `university: {"name": ...}` (present only when verified with an active university), `member_since` (`YYYY-MM` month & year only), and `listing_stats` (`active`, `for_sale`, `for_rent`).
+* **Excluded Private Fields**: Never returns `email`, `university_email`, `mobile_number`, `firebase_uid`, passwords, OTP challenges, `student_verified_at`, `last_login`, full `date_joined`, IP addresses, `is_staff`, `is_superuser`, `is_active`, Wishlist data, conversations, or phone-sharing settings.
+* **Eligibility Rule**: An account is publicly accessible only when `is_active=True` AND either (a) currently verified with an active university (accessible even with `0` active listings), or (b) owns at least one `ACTIVE` listing. Nonexistent, suspended/inactive, and unverified non-seller accounts all return uniform HTTP `404` without disclosing suspension reasons.
+* **Statistics & Optimization**: Uses 2 bounded SQL queries (`select_related('university')` + conditional `Count` aggregation on active listings), excluding `SOLD`, `RENTED`, and `INACTIVE` items.
+
+### 31.2 `seller_id` Filter & Listing Query Reuse
+
+* `GET /api/listings/?seller_id=<id>` reuses `ListingPagination` (`page_size=12`, max `50`), `ListingSerializer`, `select_related('seller', 'seller__university')`, deterministic sorting (`-id` tie-breaker), search, `listing_type`, and price filters.
+* Positive integers only (`1..9223372036854775807`); malformed, zero, negative, or ORM-lookup strings raise HTTP `400`; suspended/nonexistent sellers return empty paginated results.
+
+### 31.3 Frontend Integration, Privacy & Contact Controls
+
+* **Public Route (`/seller/:id`)**: Built in `frontend/src/pages/SellerProfile/index.jsx`, displaying username initials, verified badge (only when eligible), university, formatted member-since date, three live stat cards, `All / For Sale / For Rent` filters, debounced search, sort selector, shared `ListingCard` (`showSellerLink={false}`), `Pagination`, `AbortController` race protection, and `WishlistContext` synchronization.
+* **Entry Points & Profile Separation**:
+  * **Marketplace Cards (`ListingCard.jsx`)**: Stretched title link (`::after`) + sibling seller link cleanly navigate to `/product/:id` vs `/seller/:id` without invalid nested links.
+  * **Product Details (`ProductDetails/index.jsx`)**: Links seller username and **View Seller Profile** button to `/seller/:id`.
+  * **Private Profile (`Profile.jsx`)**: Shows **View Public Profile** on `/profile` only when eligible (`has_public_seller_profile`), keeping `/profile` private and separated from `/seller/:id`.
+* **Contact Restrictions Preserved**: No phone reveal endpoint or generic contact button exists on `/seller/:id`; buyers click into individual listings where listing consent and same-university verification remain enforced.
+
+### 31.4 Known Limitations & Manual E2E Checklist
+
+* **Limitations**: Does not include seller ratings, reviews, followers, avatar uploads, online presence tracking, or transaction metrics (`SOLD` badges are user-set availability statuses, not verified transactions).
+* **Manual Checks**: Browse Marketplace as guest, click a seller username, verify header/university/member-since/stats, filter `SELL`/`RENT` and search, paginate seller listings, click a listing to Product Details and use Contact/Chat/Wishlist restrictions, check **View Public Profile** on `/profile`, test `SOLD` -> `ACTIVE` -> delete live stats updates, verify `/seller/999999` shows `"This seller profile is unavailable."`, and check responsive widths (`360px`–`1920px`).
+
+---
+
 ## Project Status
 
 The project currently uses:
 
 ```text
 Frontend:
-React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI + Paginated Marketplace UI
+React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI + Paginated Marketplace & Public Seller Profiles
 
 Backend:
-Django 6.1.1 + Django REST Framework (bounded Marketplace & Campus Requests PageNumberPagination) + Django Channels + Daphne ASGI + Pillow 13.0.0
+Django 6.1.1 + Django REST Framework (bounded Marketplace & Campus Requests PageNumberPagination + Public Seller Profiles) + Django Channels + Daphne ASGI + Pillow 13.0.0
 
 Database:
 PostgreSQL (Listings + Phone Contact & Image Upload Logs + Wishlist, Campus Requests, Chat, Universities, Verified Student Challenges & Quotas)

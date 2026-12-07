@@ -2,12 +2,78 @@ from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
+from django.utils import timezone
 import re
 
 from listings.models import Listing
 from .models import University
 
 User = get_user_model()
+
+
+def is_seller_publicly_verified(user):
+    """
+    Shared rule determining whether a user qualifies for a valid public verification badge.
+    Requires active account, is_student_verified=True, and an active University.
+    """
+    if not user or not user.is_active or not user.is_student_verified:
+        return False
+    uni = getattr(user, 'university', None)
+    return bool(uni and uni.is_active)
+
+
+class PublicUniversitySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = University
+        fields = ('name',)
+        read_only_fields = fields
+
+
+class PublicSellerSerializer(serializers.ModelSerializer):
+    """
+    Strictly allowlisted public seller profile serializer.
+    Never exposes emails, mobile numbers, Firebase UID, timestamps beyond member_since, or staff flags.
+    """
+    is_student_verified = serializers.SerializerMethodField()
+    university = serializers.SerializerMethodField()
+    member_since = serializers.SerializerMethodField()
+    listing_stats = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = (
+            'id',
+            'username',
+            'is_student_verified',
+            'university',
+            'member_since',
+            'listing_stats',
+        )
+        read_only_fields = fields
+
+    def get_is_student_verified(self, obj):
+        return is_seller_publicly_verified(obj)
+
+    def get_university(self, obj):
+        if not is_seller_publicly_verified(obj):
+            return None
+        return PublicUniversitySerializer(obj.university).data
+
+    def get_member_since(self, obj):
+        if not obj.date_joined:
+            return None
+        return timezone.localtime(obj.date_joined).strftime('%Y-%m')
+
+    def get_listing_stats(self, obj):
+        stats = self.context.get('listing_stats') or {}
+        active = int(stats.get('active') or 0)
+        for_sale = int(stats.get('for_sale') or 0)
+        for_rent = int(stats.get('for_rent') or 0)
+        return {
+            'active': active,
+            'for_sale': for_sale,
+            'for_rent': for_rent,
+        }
 
 
 class UniversitySummarySerializer(serializers.ModelSerializer):
@@ -31,6 +97,7 @@ class UniversitySerializer(serializers.ModelSerializer):
 
 class UserSerializer(serializers.ModelSerializer):
     university = UniversitySummarySerializer(read_only=True)
+    has_public_seller_profile = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -44,6 +111,7 @@ class UserSerializer(serializers.ModelSerializer):
             'student_verified_at',
             'university',
             'university_email',
+            'has_public_seller_profile',
         )
         read_only_fields = (
             'id',
@@ -53,7 +121,13 @@ class UserSerializer(serializers.ModelSerializer):
             'student_verified_at',
             'university',
             'university_email',
+            'has_public_seller_profile',
         )
+
+    def get_has_public_seller_profile(self, obj):
+        if is_seller_publicly_verified(obj):
+            return True
+        return Listing.objects.filter(seller_id=obj.pk, status=Listing.Status.ACTIVE).exists()
 
     def to_internal_value(self, data):
         if isinstance(data, dict) and data.get('mobile_number') == '':

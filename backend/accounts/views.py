@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from rest_framework import status, generics, permissions
+from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -8,16 +9,19 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.views import TokenRefreshView
 from django.contrib.auth import authenticate, get_user_model
 from django.conf import settings
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.utils import timezone
+from listings.models import Listing
 from .models import StudentVerificationChallenge, University
 from .serializers import (
+    PublicSellerSerializer,
     SendOTPSerializer,
     SignupSerializer,
     UniversitySerializer,
     UniversitySummarySerializer,
     UserSerializer,
     VerifyOTPSerializer,
+    is_seller_publicly_verified,
 )
 from .verification_service import (
     OTPRateLimitError,
@@ -339,3 +343,43 @@ class StudentVerificationStatusView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class PublicSellerProfileView(APIView):
+    """
+    Public read-only profile endpoint for eligible sellers:
+    - Requires an active account (`is_active=True`).
+    - Account must either be a currently verified student of an active university
+      (retained even with 0 active listings) OR own at least one ACTIVE listing.
+    - Nonexistent, inactive, and non-seller accounts all return uniform HTTP 404.
+    - Executes cleanly in 2 bounded SQL queries (User+University + COUNT aggregation).
+    """
+    permission_classes = (permissions.AllowAny,)
+
+    def get(self, request, seller_id):
+        if seller_id < 1 or seller_id > 9223372036854775807:
+            raise NotFound('Seller profile is unavailable.')
+
+        seller = (
+            User.objects.select_related('university')
+            .filter(pk=seller_id, is_active=True)
+            .first()
+        )
+        if not seller:
+            raise NotFound('Seller profile is unavailable.')
+
+        stats = Listing.objects.filter(
+            seller_id=seller.pk,
+            status=Listing.Status.ACTIVE,
+        ).aggregate(
+            active=Count('id'),
+            for_sale=Count('id', filter=Q(listing_type=Listing.ListingType.SELL)),
+            for_rent=Count('id', filter=Q(listing_type=Listing.ListingType.RENT)),
+        )
+
+        has_active_listings = int(stats.get('active') or 0) > 0
+        if not is_seller_publicly_verified(seller) and not has_active_listings:
+            raise NotFound('Seller profile is unavailable.')
+
+        serializer = PublicSellerSerializer(seller, context={'listing_stats': stats})
+        return Response(serializer.data, status=status.HTTP_200_OK)

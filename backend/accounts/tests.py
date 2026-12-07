@@ -510,3 +510,221 @@ class StudentVerificationTests(TestCase):
         self.user.is_student_verified = True
         with self.assertRaises(Exception):
             self.user.save()
+
+
+class PublicSellerProfileTests(TestCase):
+    def setUp(self):
+        from decimal import Decimal
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+        from rest_framework.test import APIClient
+        from accounts.models import University
+        from listings.models import Listing
+
+        self.Decimal = Decimal
+        self.Listing = Listing
+        self.User = get_user_model()
+        self.client = APIClient()
+
+        self.university, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={
+                'name': 'Chandigarh University',
+                'city': 'Mohali',
+                'state': 'Punjab',
+                'is_active': True,
+            },
+        )
+        self.inactive_uni, _ = University.objects.get_or_create(
+            slug='inactive-test-uni',
+            defaults={
+                'name': 'Archived Campus Institute',
+                'city': 'Mohali',
+                'state': 'Punjab',
+                'is_active': False,
+            },
+        )
+
+        self.seller = self.User.objects.create_user(
+            email='seller.private@gmail.com',
+            username='verified_campus_seller',
+            password='StrongPassword123!',
+            mobile_number='9899900001',
+            firebase_uid='firebase-uid-secret-123',
+        )
+        self.seller.university = self.university
+        self.seller.university_email = 'verified.seller@cuchd.in'
+        self.seller.is_student_verified = True
+        self.seller.student_verified_at = timezone.now()
+        self.seller.last_login = timezone.now()
+        self.seller.save()
+
+        self.unverified_viewer = self.User.objects.create_user(
+            email='viewer.only@gmail.com',
+            username='viewer_only_user',
+            password='StrongPassword123!',
+            mobile_number='9899900002',
+        )
+
+        self.suspended_seller = self.User.objects.create_user(
+            email='suspended.seller@gmail.com',
+            username='suspended_campus_seller',
+            password='StrongPassword123!',
+            mobile_number='9899900003',
+            is_active=False,
+        )
+        self.Listing.objects.create(
+            seller=self.suspended_seller,
+            title='Suspended Listing',
+            description='Must remain hidden',
+            category='Miscellaneous',
+            listing_type=self.Listing.ListingType.SELL,
+            price=self.Decimal('300.00'),
+        )
+
+    def test_public_profile_eligibility_guest_access_and_privacy_allowlist(self):
+        # Verified seller with 0 active listings still has an accessible public profile
+        res_guest = self.client.get(f'/api/accounts/sellers/{self.seller.id}/')
+        self.assertEqual(res_guest.status_code, 200)
+        data = res_guest.json()
+        self.assertEqual(
+            set(data.keys()),
+            {'id', 'username', 'is_student_verified', 'university', 'member_since', 'listing_stats'},
+        )
+        self.assertEqual(data['id'], self.seller.id)
+        self.assertEqual(data['username'], 'verified_campus_seller')
+        self.assertTrue(data['is_student_verified'])
+        self.assertEqual(data['university'], {'name': 'Chandigarh University'})
+        self.assertRegex(data['member_since'], r'^\d{4}-\d{2}$')
+        self.assertEqual(data['listing_stats'], {'active': 0, 'for_sale': 0, 'for_rent': 0})
+
+        # Never leaks private account fields or PII
+        raw = str(data)
+        self.assertNotIn('seller.private@gmail.com', raw)
+        self.assertNotIn('verified.seller@cuchd.in', raw)
+        self.assertNotIn('9899900001', raw)
+        self.assertNotIn('firebase-uid-secret-123', raw)
+        for forbidden_key in (
+            'email',
+            'university_email',
+            'mobile_number',
+            'firebase_uid',
+            'password',
+            'student_verified_at',
+            'last_login',
+            'date_joined',
+            'is_staff',
+            'is_superuser',
+            'is_active',
+        ):
+            self.assertNotIn(forbidden_key, data)
+
+        # Authenticated unverified and verified users also access eligible public profile
+        self.client.force_authenticate(user=self.unverified_viewer)
+        self.assertEqual(self.client.get(f'/api/accounts/sellers/{self.seller.id}/').status_code, 200)
+        self.client.force_authenticate(user=self.seller)
+        self.assertEqual(self.client.get(f'/api/accounts/sellers/{self.seller.id}/').status_code, 200)
+        self.client.force_authenticate(user=None)
+
+        # Nonexistent, overflow, suspended, and arbitrary non-seller users return uniform 404
+        nonexistent_res = self.client.get('/api/accounts/sellers/999999/')
+        suspended_res = self.client.get(f'/api/accounts/sellers/{self.suspended_seller.id}/')
+        arbitrary_user_res = self.client.get(f'/api/accounts/sellers/{self.unverified_viewer.id}/')
+        self.assertEqual(nonexistent_res.status_code, 404)
+        self.assertEqual(suspended_res.status_code, 404)
+        self.assertEqual(arbitrary_user_res.status_code, 404)
+        self.assertEqual(nonexistent_res.json(), suspended_res.json())
+        self.assertEqual(self.client.get('/api/accounts/sellers/0/').status_code, 404)
+        self.assertEqual(self.client.get('/api/accounts/sellers/99999999999999999999999/').status_code, 404)
+
+    def test_verification_revocation_inactive_university_stats_and_query_count(self):
+        from accounts.verification_service import revoke_student_verification
+
+        s1 = self.Listing.objects.create(
+            seller=self.seller,
+            title='Active Book',
+            description='Stats test',
+            category='Books & Study Materials',
+            listing_type=self.Listing.ListingType.SELL,
+            price=self.Decimal('200.00'),
+            status=self.Listing.Status.ACTIVE,
+        )
+        r1 = self.Listing.objects.create(
+            seller=self.seller,
+            title='Active Cycle',
+            description='Stats test',
+            category='Cycles & Mobility',
+            listing_type=self.Listing.ListingType.RENT,
+            rental_price=self.Decimal('50.00'),
+            security_deposit=self.Decimal('500.00'),
+            status=self.Listing.Status.ACTIVE,
+        )
+        self.Listing.objects.create(
+            seller=self.seller,
+            title='Sold Lamp',
+            description='Excluded',
+            category='Room Decor',
+            listing_type=self.Listing.ListingType.SELL,
+            price=self.Decimal('150.00'),
+            status=self.Listing.Status.SOLD,
+        )
+        self.Listing.objects.create(
+            seller=self.seller,
+            title='Rented Kettle',
+            description='Excluded',
+            category='Kitchen & Appliances',
+            listing_type=self.Listing.ListingType.RENT,
+            rental_price=self.Decimal('40.00'),
+            security_deposit=self.Decimal('200.00'),
+            status=self.Listing.Status.RENTED,
+        )
+        self.Listing.objects.create(
+            seller=self.seller,
+            title='Inactive Coat',
+            description='Excluded',
+            category='Fashion & Hostel Wear',
+            listing_type=self.Listing.ListingType.SELL,
+            price=self.Decimal('400.00'),
+            status=self.Listing.Status.INACTIVE,
+        )
+
+        # Bounded query count = 2 (User+University SELECT + COUNT aggregation) even with multiple listings
+        with self.assertNumQueries(2):
+            res = self.client.get(f'/api/accounts/sellers/{self.seller.id}/')
+        self.assertEqual(res.status_code, 200)
+        stats = res.json()['listing_stats']
+        self.assertEqual(stats, {'active': 2, 'for_sale': 1, 'for_rent': 1})
+        self.assertEqual(stats['active'], stats['for_sale'] + stats['for_rent'])
+
+        # Status transition and deletion update counts live
+        s1.status = self.Listing.Status.SOLD
+        s1.save(update_fields=['status'])
+        self.assertEqual(
+            self.client.get(f'/api/accounts/sellers/{self.seller.id}/').json()['listing_stats'],
+            {'active': 1, 'for_sale': 0, 'for_rent': 1},
+        )
+        s1.status = self.Listing.Status.ACTIVE
+        s1.save(update_fields=['status'])
+        r1.delete()
+        self.assertEqual(
+            self.client.get(f'/api/accounts/sellers/{self.seller.id}/').json()['listing_stats'],
+            {'active': 1, 'for_sale': 1, 'for_rent': 0},
+        )
+
+        # Inactive university clears public verification badge & university consistently across Profile + Marketplace
+        self.seller.university = self.inactive_uni
+        self.seller.save(update_fields=['university'])
+        inactive_uni_profile = self.client.get(f'/api/accounts/sellers/{self.seller.id}/').json()
+        self.assertFalse(inactive_uni_profile['is_student_verified'])
+        self.assertIsNone(inactive_uni_profile['university'])
+        listing_item = self.client.get(f'/api/listings/?seller_id={self.seller.id}').json()['results'][0]
+        self.assertFalse(listing_item['seller_verified'])
+        self.assertIsNone(listing_item['seller_university'])
+
+        # Revoked verification while keeping an active listing still shows profile without verified badge
+        self.seller.university = self.university
+        self.seller.save(update_fields=['university'])
+        revoke_student_verification(self.seller)
+        revoked_profile = self.client.get(f'/api/accounts/sellers/{self.seller.id}/').json()
+        self.assertFalse(revoked_profile['is_student_verified'])
+        self.assertIsNone(revoked_profile['university'])

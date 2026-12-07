@@ -4,7 +4,7 @@ import { useWishlist } from '../context/useWishlist';
 import { Link, useNavigate } from 'react-router-dom';
 import { authAPI } from '../api/auth';
 import { Button } from '../components/common/Button';
-import { AlertCircle, CheckCircle2, LogOut, Edit3, ShieldCheck, GraduationCap, LayoutDashboard, Heart } from 'lucide-react';
+import { AlertCircle, CheckCircle2, LogOut, Edit3, ShieldCheck, GraduationCap, LayoutDashboard, Heart, Store } from 'lucide-react';
 import './Auth.css';
 
 const Profile = () => {
@@ -88,6 +88,10 @@ const Profile = () => {
   if (!user) return null;
 
   const initial = user.username?.charAt(0).toUpperCase() || 'U';
+  const hasPublicSellerProfile =
+    typeof user.has_public_seller_profile === 'boolean'
+      ? user.has_public_seller_profile
+      : Boolean(user.is_student_verified && user.university);
 
   return (
     <div className="container profile-page">
@@ -104,6 +108,14 @@ const Profile = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+            {hasPublicSellerProfile && (
+              <Link to={`/seller/${user.id}`}>
+                <Button variant="outline" size="sm" type="button">
+                  <Store size={15} aria-hidden="true" />
+                  <span>View Public Profile</span>
+                </Button>
+              </Link>
+            )}
             <Link to="/my-listings">
               <Button variant="primary" size="sm" type="button">
                 <LayoutDashboard size={15} aria-hidden="true" />
@@ -252,6 +264,11 @@ const Profile = () => {
                   </Button>
                 )}
               </div>
+              {!hasPublicSellerProfile && (
+                <p className="profile-sub" style={{ marginTop: 'var(--space-2)' }}>
+                  Verify your university email (or publish an active listing) to activate your public seller profile.
+                </p>
+              )}
             </div>
 
             <div className="profile-field">

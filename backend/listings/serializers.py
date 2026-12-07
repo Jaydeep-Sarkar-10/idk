@@ -20,7 +20,7 @@ User = get_user_model()
 class ListingSerializer(serializers.ModelSerializer):
     seller_id = serializers.IntegerField(source='seller.id', read_only=True)
     seller_username = serializers.CharField(source='seller.username', read_only=True)
-    seller_verified = serializers.BooleanField(source='seller.is_student_verified', read_only=True)
+    seller_verified = serializers.SerializerMethodField()
     seller_university = serializers.SerializerMethodField()
     phone_contact_available = serializers.SerializerMethodField()
     image = serializers.FileField(write_only=True, required=False, allow_null=True)
@@ -63,9 +63,16 @@ class ListingSerializer(serializers.ModelSerializer):
             'updated_at',
         )
 
+    def get_seller_verified(self, obj):
+        seller = getattr(obj, 'seller', None)
+        if not seller or not seller.is_active or not seller.is_student_verified:
+            return False
+        uni = getattr(seller, 'university', None)
+        return bool(uni and uni.is_active)
+
     def get_seller_university(self, obj):
         seller = getattr(obj, 'seller', None)
-        if not seller or not seller.is_student_verified:
+        if not seller or not seller.is_active or not seller.is_student_verified:
             return None
         uni = getattr(seller, 'university', None)
         if not uni or not uni.is_active:

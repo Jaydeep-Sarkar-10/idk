@@ -1,23 +1,18 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { api } from '../../services/api';
-import { Card } from '../../components/common/Card';
-import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Search,
   X,
   SlidersHorizontal,
-  Image as ImageIcon,
   AlertCircle,
   PackageOpen,
-  User,
-  Clock,
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
 import { categories } from '../../data/categories';
-import WishlistButton from '../../components/WishlistButton';
+import ListingCard from '../../components/ListingCard';
 import Pagination from '../../components/Pagination';
 import './Marketplace.css';
 
@@ -676,68 +671,19 @@ export default function Marketplace() {
             <>
               <div className="product-grid">
                 {products.map((product) => (
-                  <div key={product.id} className="product-card-wrapper">
-                    <WishlistButton
-                      listingId={product.id}
-                      sellerId={product.seller_id}
-                      variant="icon"
-                      className="product-card-wishlist-btn"
-                      onFeedback={setWishlistFeedback}
-                    />
-                    <Link to={`/product/${product.id}`} className="product-card-link">
-                      <Card className="product-card">
-                        <div className="product-image-wrap">
-                          {product.image_url && !brokenImages[product.id] ? (
-                            <img
-                              src={product.image_url}
-                              alt={product.title}
-                              className="product-image"
-                              loading="lazy"
-                              decoding="async"
-                              onError={() =>
-                                setBrokenImages((prev) => ({
-                                  ...prev,
-                                  [product.id]: true,
-                                }))
-                              }
-                            />
-                          ) : (
-                            <div className="product-image-placeholder">
-                              <ImageIcon size={26} aria-hidden="true" />
-                              <span>No photo added</span>
-                            </div>
-                          )}
-                          <Badge type={product.type.toLowerCase()} className="badge-overlay">
-                            {product.type}
-                          </Badge>
-                        </div>
-
-                        <div className="product-info">
-                          <span className="product-cat-label">{product.category}</span>
-                          <h3 className="product-title" title={product.title}>
-                            {product.title}
-                          </h3>
-                          <p className="product-price">
-                            ₹
-                            {Number(
-                              product.type === 'RENT' ? product.rentalPrice : product.price
-                            ).toLocaleString('en-IN')}
-                            {product.type === 'RENT' && <span className="price-unit"> /day</span>}
-                          </p>
-                          <div className="product-meta">
-                            <span className="product-meta-item">
-                              <User size={13} aria-hidden="true" />
-                              {product.seller_username || product.campus}
-                            </span>
-                            <span className="product-meta-item">
-                              <Clock size={13} aria-hidden="true" />
-                              {product.postedAt}
-                            </span>
-                          </div>
-                        </div>
-                      </Card>
-                    </Link>
-                  </div>
+                  <ListingCard
+                    key={product.id}
+                    product={product}
+                    isImageBroken={Boolean(brokenImages[product.id])}
+                    onImageError={(pid) =>
+                      setBrokenImages((prev) => ({
+                        ...prev,
+                        [pid]: true,
+                      }))
+                    }
+                    onWishlistFeedback={setWishlistFeedback}
+                    showSellerLink
+                  />
                 ))}
               </div>
 
