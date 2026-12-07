@@ -17,6 +17,7 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { categories } from '../../data/categories';
+import WishlistButton from '../../components/WishlistButton';
 import './Marketplace.css';
 
 const SKELETON_COUNT = 6;
@@ -24,6 +25,7 @@ const SKELETON_COUNT = 6;
 export default function Marketplace() {
   const [products, setProducts] = useState([]);
   const [brokenImages, setBrokenImages] = useState({});
+  const [wishlistFeedback, setWishlistFeedback] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -310,6 +312,21 @@ export default function Marketplace() {
         </aside>
 
         <section className="marketplace-main" aria-label="Marketplace listings">
+          {wishlistFeedback?.type === 'error' && (
+            <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--space-4)' }}>
+              <AlertCircle size={16} aria-hidden="true" />
+              <span style={{ flex: 1 }}>{wishlistFeedback.message}</span>
+              <button
+                type="button"
+                className="chip-remove-btn"
+                onClick={() => setWishlistFeedback(null)}
+                aria-label="Dismiss error"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           {hasActiveFilters && (
             <div className="active-filters-row">
               {activeCategory !== 'ALL' && (
@@ -407,58 +424,67 @@ export default function Marketplace() {
           ) : (
             <div className="product-grid">
               {products.map((product) => (
-                <Link to={`/product/${product.id}`} key={product.id} className="product-card-link">
-                  <Card className="product-card">
-                    <div className="product-image-wrap">
-                      {product.image_url && !brokenImages[product.id] ? (
-                        <img
-                          src={product.image_url}
-                          alt={product.title}
-                          className="product-image"
-                          loading="lazy"
-                          onError={() =>
-                            setBrokenImages((prev) => ({
-                              ...prev,
-                              [product.id]: true,
-                            }))
-                          }
-                        />
-                      ) : (
-                        <div className="product-image-placeholder">
-                          <ImageIcon size={26} aria-hidden="true" />
-                          <span>No photo added</span>
-                        </div>
-                      )}
-                      <Badge type={product.type.toLowerCase()} className="badge-overlay">
-                        {product.type}
-                      </Badge>
-                    </div>
-
-                    <div className="product-info">
-                      <span className="product-cat-label">{product.category}</span>
-                      <h3 className="product-title" title={product.title}>
-                        {product.title}
-                      </h3>
-                      <p className="product-price">
-                        ₹
-                        {Number(
-                          product.type === 'RENT' ? product.rentalPrice : product.price
-                        ).toLocaleString('en-IN')}
-                        {product.type === 'RENT' && <span className="price-unit"> /day</span>}
-                      </p>
-                      <div className="product-meta">
-                        <span className="product-meta-item">
-                          <User size={13} aria-hidden="true" />
-                          {product.seller_username || product.campus}
-                        </span>
-                        <span className="product-meta-item">
-                          <Clock size={13} aria-hidden="true" />
-                          {product.postedAt}
-                        </span>
+                <div key={product.id} className="product-card-wrapper">
+                  <WishlistButton
+                    listingId={product.id}
+                    sellerId={product.seller_id}
+                    variant="icon"
+                    className="product-card-wishlist-btn"
+                    onFeedback={setWishlistFeedback}
+                  />
+                  <Link to={`/product/${product.id}`} className="product-card-link">
+                    <Card className="product-card">
+                      <div className="product-image-wrap">
+                        {product.image_url && !brokenImages[product.id] ? (
+                          <img
+                            src={product.image_url}
+                            alt={product.title}
+                            className="product-image"
+                            loading="lazy"
+                            onError={() =>
+                              setBrokenImages((prev) => ({
+                                ...prev,
+                                [product.id]: true,
+                              }))
+                            }
+                          />
+                        ) : (
+                          <div className="product-image-placeholder">
+                            <ImageIcon size={26} aria-hidden="true" />
+                            <span>No photo added</span>
+                          </div>
+                        )}
+                        <Badge type={product.type.toLowerCase()} className="badge-overlay">
+                          {product.type}
+                        </Badge>
                       </div>
-                    </div>
-                  </Card>
-                </Link>
+
+                      <div className="product-info">
+                        <span className="product-cat-label">{product.category}</span>
+                        <h3 className="product-title" title={product.title}>
+                          {product.title}
+                        </h3>
+                        <p className="product-price">
+                          ₹
+                          {Number(
+                            product.type === 'RENT' ? product.rentalPrice : product.price
+                          ).toLocaleString('en-IN')}
+                          {product.type === 'RENT' && <span className="price-unit"> /day</span>}
+                        </p>
+                        <div className="product-meta">
+                          <span className="product-meta-item">
+                            <User size={13} aria-hidden="true" />
+                            {product.seller_username || product.campus}
+                          </span>
+                          <span className="product-meta-item">
+                            <Clock size={13} aria-hidden="true" />
+                            {product.postedAt}
+                          </span>
+                        </div>
+                      </div>
+                    </Card>
+                  </Link>
+                </div>
               ))}
             </div>
           )}

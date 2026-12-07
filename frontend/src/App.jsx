@@ -7,6 +7,7 @@ import ProductDetails from './pages/ProductDetails';
 import CreateListing from './pages/CreateListing';
 import MyListings from './pages/MyListings';
 import EditListing from './pages/EditListing';
+import Wishlist from './pages/Wishlist';
 import Requests from './pages/Requests';
 import RequestDetails from './pages/Requests/RequestDetails';
 import Chat from './pages/Chat';
@@ -17,39 +18,43 @@ import VerifyStudent from './pages/VerifyStudent';
 import ProtectedRoute from './components/ProtectedRoute';
 import VerifiedStudentRoute from './components/VerifiedStudentRoute';
 import { AuthProvider } from './context/AuthContext';
+import { WishlistProvider } from './context/WishlistContext';
 
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <a href="#main-content" className="skip-link visually-hidden">
-          Skip to main content
-        </a>
-        <Navbar />
-        <main id="main-content" tabIndex={-1}>
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/marketplace" element={<Marketplace />} />
-            <Route path="/product/:id" element={<ProductDetails />} />
-            <Route path="/requests" element={<Requests />} />
-            <Route path="/requests/:id" element={<RequestDetails />} />
+        <WishlistProvider>
+          <a href="#main-content" className="skip-link visually-hidden">
+            Skip to main content
+          </a>
+          <Navbar />
+          <main id="main-content" tabIndex={-1}>
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/marketplace" element={<Marketplace />} />
+              <Route path="/product/:id" element={<ProductDetails />} />
+              <Route path="/requests" element={<Requests />} />
+              <Route path="/requests/:id" element={<RequestDetails />} />
 
-            <Route path="/signup" element={<Signup />} />
-            <Route path="/login" element={<Login />} />
+              <Route path="/signup" element={<Signup />} />
+              <Route path="/login" element={<Login />} />
 
-            <Route element={<ProtectedRoute />}>
-              <Route path="/profile" element={<Profile />} />
-              <Route path="/verify-student" element={<VerifyStudent />} />
-              <Route path="/my-listings" element={<MyListings />} />
-              <Route path="/my-listings/:id/edit" element={<EditListing />} />
-            </Route>
+              <Route element={<ProtectedRoute />}>
+                <Route path="/profile" element={<Profile />} />
+                <Route path="/verify-student" element={<VerifyStudent />} />
+                <Route path="/my-listings" element={<MyListings />} />
+                <Route path="/my-listings/:id/edit" element={<EditListing />} />
+                <Route path="/wishlist" element={<Wishlist />} />
+              </Route>
 
-            <Route element={<VerifiedStudentRoute />}>
-              <Route path="/sell" element={<CreateListing />} />
-              <Route path="/chat" element={<Chat />} />
-            </Route>
-          </Routes>
-        </main>
+              <Route element={<VerifiedStudentRoute />}>
+                <Route path="/sell" element={<CreateListing />} />
+                <Route path="/chat" element={<Chat />} />
+              </Route>
+            </Routes>
+          </main>
+        </WishlistProvider>
       </AuthProvider>
     </BrowserRouter>
   );

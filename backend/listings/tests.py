@@ -8,7 +8,7 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from django.contrib.admin.sites import AdminSite
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connections
+from django.db import IntegrityError, connections, transaction
 from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
@@ -18,13 +18,14 @@ from accounts.models import StudentVerificationChallenge, University
 from accounts.verification_service import revoke_student_verification
 from campus_requests.models import Request as CampusRequest
 from chat.models import Conversation, Message
-from listings.admin import ContactAttemptLogAdmin, ContactRevealLogAdmin
+from listings.admin import ContactAttemptLogAdmin, ContactRevealLogAdmin, WishlistAdmin
 from listings.contact_service import cleanup_old_contact_logs
 from listings.models import (
     ContactAttemptLog,
     ContactRevealLog,
     ImageUploadAttemptLog,
     Listing,
+    Wishlist,
 )
 
 User = get_user_model()
@@ -1604,3 +1605,364 @@ class MyListingsAndEditTests(TestCase):
         self.assertIsNone(conv.listing)
         self.assertEqual(conv.listing_title, 'Updated Sell Book')
         self.assertEqual(conv.messages.count(), 1)
+
+
+class WishlistAPITests(TestCase):
+    def setUp(self):
+        self.media_dir = tempfile.mkdtemp(prefix='sasta_olx_wishlist_')
+        self.override = override_settings(MEDIA_ROOT=self.media_dir)
+        self.override.enable()
+        self.addCleanup(self.override.disable)
+        self.addCleanup(lambda: shutil.rmtree(self.media_dir, ignore_errors=True))
+
+        self.client = APIClient()
+        self.cu, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={
+                'name': 'Chandigarh University',
+                'city': 'Mohali',
+                'state': 'Punjab',
+                'is_active': True,
+            },
+        )
+        self.seller = verify_test_user(
+            User.objects.create_user(
+                email='wlseller@gmail.com',
+                username='wl_seller',
+                password='StrongPassword123!',
+                mobile_number='9866600001',
+            ),
+            self.cu,
+            'wlseller@cuchd.in',
+        )
+        self.buyer_verified = verify_test_user(
+            User.objects.create_user(
+                email='wlbuyer@gmail.com',
+                username='wl_buyer',
+                password='StrongPassword123!',
+                mobile_number='9866600002',
+            ),
+            self.cu,
+            'wlbuyer@cuchd.in',
+        )
+        self.buyer_unverified = User.objects.create_user(
+            email='wlunver@gmail.com',
+            username='wl_unverified',
+            password='StrongPassword123!',
+            mobile_number='9866600003',
+        )
+
+        self.sell_listing = Listing.objects.create(
+            seller=self.seller,
+            title='Graphing Calculator',
+            description='Private seller notes',
+            category='Electronics & Gadgets',
+            listing_type='SELL',
+            price=Decimal('950.00'),
+            show_phone_number=True,
+        )
+        self.rent_listing = Listing.objects.create(
+            seller=self.seller,
+            title='Electric Kettle Rent',
+            description='Hostel kettle',
+            category='Hostel Essentials',
+            listing_type='RENT',
+            rental_price=Decimal('45.00'),
+            security_deposit=Decimal('400.00'),
+        )
+        self.sold_listing = Listing.objects.create(
+            seller=self.seller,
+            title='Already Sold Chair',
+            description='Sold',
+            category='Hostel Essentials',
+            listing_type='SELL',
+            price=Decimal('500.00'),
+            status='SOLD',
+        )
+
+    def test_wishlist_auth_unverified_and_isolation(self):
+        # 1. Guests rejected across all Wishlist endpoints
+        self.assertEqual(self.client.get('/api/listings/wishlist/').status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.get('/api/listings/wishlist/ids/').status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.post(f'/api/listings/wishlist/{self.sell_listing.id}/').status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.delete(f'/api/listings/wishlist/{self.sell_listing.id}/').status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # 2. Authenticated UNVERIFIED user CAN save & remove listings
+        self.client.force_authenticate(user=self.buyer_unverified)
+        res_unver_save = self.client.post(f'/api/listings/wishlist/{self.sell_listing.id}/')
+        self.assertEqual(res_unver_save.status_code, status.HTTP_201_CREATED)
+        res_unver_ids = self.client.get('/api/listings/wishlist/ids/')
+        self.assertEqual(res_unver_ids.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_unver_ids.json()['listing_ids'], [self.sell_listing.id])
+
+        # 3. Verified user has completely isolated Wishlist and cannot see or delete buyer_unverified's items
+        self.client.force_authenticate(user=self.buyer_verified)
+        res_ver_list = self.client.get(f'/api/listings/wishlist/?user_id={self.buyer_unverified.id}')
+        self.assertEqual(res_ver_list.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_ver_list.json()['count'], 0)
+        self.client.delete(f'/api/listings/wishlist/{self.sell_listing.id}/')
+        self.assertTrue(Wishlist.objects.filter(user=self.buyer_unverified, listing=self.sell_listing).exists())
+
+        # 4. Inactive account blocked
+        User.objects.filter(pk=self.buyer_verified.pk).update(is_active=False)
+        self.buyer_verified.refresh_from_db()
+        self.client.force_authenticate(user=self.buyer_verified)
+        self.assertIn(
+            self.client.get('/api/listings/wishlist/').status_code,
+            (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN),
+        )
+        User.objects.filter(pk=self.buyer_verified.pk).update(is_active=True)
+
+    def test_save_remove_idempotency_and_validation_rules(self):
+        self.client.force_authenticate(user=self.buyer_verified)
+
+        # Save SELL & RENT listings
+        res1 = self.client.post(f'/api/listings/wishlist/{self.sell_listing.id}/')
+        self.assertEqual(res1.status_code, status.HTTP_201_CREATED)
+        res2 = self.client.post(f'/api/listings/wishlist/{self.rent_listing.id}/')
+        self.assertEqual(res2.status_code, status.HTTP_201_CREATED)
+
+        # Repeated save is idempotent -> HTTP 200, no duplicate row
+        res_dup = self.client.post(f'/api/listings/wishlist/{self.sell_listing.id}/')
+        self.assertEqual(res_dup.status_code, status.HTTP_200_OK)
+        self.assertEqual(Wishlist.objects.filter(user=self.buyer_verified, listing=self.sell_listing).count(), 1)
+
+        # Retrieve IDs & full list
+        ids_res = self.client.get('/api/listings/wishlist/ids/')
+        self.assertEqual(ids_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(ids_res.json()['count'], 2)
+        self.assertEqual(set(ids_res.json()['listing_ids']), {self.sell_listing.id, self.rent_listing.id})
+
+        # Cannot save nonexistent listing
+        self.assertEqual(self.client.post('/api/listings/wishlist/999999/').status_code, status.HTTP_404_NOT_FOUND)
+
+        # Cannot save unavailable (SOLD) listing
+        res_sold = self.client.post(f'/api/listings/wishlist/{self.sold_listing.id}/')
+        self.assertEqual(res_sold.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(res_sold.json()['code'], 'listing_not_available')
+
+        # Seller cannot save their own listing
+        self.client.force_authenticate(user=self.seller)
+        res_own = self.client.post(f'/api/listings/wishlist/{self.sell_listing.id}/')
+        self.assertEqual(res_own.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(res_own.json()['code'], 'cannot_save_own_listing')
+
+        # Remove does NOT delete listing, and repeated DELETE is idempotent 204
+        self.client.force_authenticate(user=self.buyer_verified)
+        del_res1 = self.client.delete(f'/api/listings/wishlist/{self.sell_listing.id}/')
+        self.assertEqual(del_res1.status_code, status.HTTP_204_NO_CONTENT)
+        del_res2 = self.client.delete(f'/api/listings/wishlist/{self.sell_listing.id}/')
+        self.assertEqual(del_res2.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertTrue(Listing.objects.filter(pk=self.sell_listing.id).exists())
+
+        # Database unique constraint prevents duplicates at model level
+        Wishlist.objects.create(user=self.buyer_verified, listing=self.sell_listing)
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Wishlist.objects.create(user=self.buyer_verified, listing=self.sell_listing)
+
+    def test_wishlist_dynamic_updates_availability_privacy_and_n_plus_one(self):
+        # Seller attaches image and buyer saves listing
+        self.client.force_authenticate(user=self.seller)
+        img1 = SimpleUploadedFile('wl1.jpg', _make_test_image_bytes(), content_type='image/jpeg')
+        res_upload = self.client.patch(f'/api/listings/{self.sell_listing.id}/', {'image': img1}, format='multipart')
+        self.assertEqual(res_upload.status_code, status.HTTP_200_OK)
+
+        self.client.force_authenticate(user=self.buyer_verified)
+        self.client.post(f'/api/listings/wishlist/{self.sell_listing.id}/')
+        self.client.post(f'/api/listings/wishlist/{self.rent_listing.id}/')
+
+        # Price, title, and photo replacement reflect dynamically without leaking private fields
+        self.client.force_authenticate(user=self.seller)
+        img2 = SimpleUploadedFile('wl2.png', _make_test_image_bytes(fmt='PNG', color=(50, 90, 50)), content_type='image/png')
+        patch_res = self.client.patch(f'/api/listings/{self.sell_listing.id}/', {
+            'title': 'Updated Calculator Pro',
+            'price': '875.00',
+            'image': img2,
+        }, format='multipart')
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+        self.sell_listing.refresh_from_db()
+
+        self.client.force_authenticate(user=self.buyer_verified)
+        # Query count check (1 session/auth or 0 under force_authenticate + 1 select_related Wishlist query)
+        with self.assertNumQueries(1):
+            wl_res = self.client.get('/api/listings/wishlist/')
+        self.assertEqual(wl_res.status_code, status.HTTP_200_OK)
+        wl_data = wl_res.json()
+        self.assertEqual(wl_data['count'], 2)
+        calc_entry = next(x for x in wl_data['results'] if x['listing_id'] == self.sell_listing.id)
+        self.assertEqual(calc_entry['title'], 'Updated Calculator Pro')
+        self.assertEqual(calc_entry['price'], '875.00')
+        self.assertTrue(calc_entry['is_available'])
+        self.assertIsNotNone(calc_entry['image_url'])
+        # Never leaks seller private fields
+        raw_text = str(wl_data)
+        self.assertNotIn('9866600001', raw_text)
+        self.assertNotIn('wlseller@cuchd.in', raw_text)
+        self.assertNotIn('Private seller notes', raw_text)
+
+        # SOLD / RENTED redact price & image; INACTIVE & suspended seller also redact title & category
+        self.sell_listing.status = Listing.Status.SOLD
+        self.sell_listing.save()
+        self.rent_listing.status = Listing.Status.RENTED
+        self.rent_listing.save()
+
+        wl_unavail = self.client.get('/api/listings/wishlist/').json()['results']
+        sold_entry = next(x for x in wl_unavail if x['listing_id'] == self.sell_listing.id)
+        rented_entry = next(x for x in wl_unavail if x['listing_id'] == self.rent_listing.id)
+        self.assertFalse(sold_entry['is_available'])
+        self.assertEqual(sold_entry['status'], 'SOLD')
+        self.assertIsNone(sold_entry['price'])
+        self.assertIsNone(sold_entry['image_url'])
+        self.assertFalse(rented_entry['is_available'])
+        self.assertEqual(rented_entry['status'], 'RENTED')
+        self.assertIsNone(rented_entry['rental_price'])
+
+        # INACTIVE hides even title/category
+        self.sell_listing.status = Listing.Status.INACTIVE
+        self.sell_listing.save()
+        inactive_entry = next(
+            x for x in self.client.get('/api/listings/wishlist/').json()['results']
+            if x['listing_id'] == self.sell_listing.id
+        )
+        self.assertEqual(inactive_entry['status'], 'INACTIVE')
+        self.assertEqual(inactive_entry['title'], 'Unavailable Listing')
+        self.assertIsNone(inactive_entry['category'])
+        self.assertIsNone(inactive_entry['price'])
+        self.assertIsNone(inactive_entry['image_url'])
+
+        # Reactivating restores available state
+        self.sell_listing.status = Listing.Status.ACTIVE
+        self.sell_listing.save()
+        restored = next(
+            x for x in self.client.get('/api/listings/wishlist/').json()['results']
+            if x['listing_id'] == self.sell_listing.id
+        )
+        self.assertTrue(restored['is_available'])
+        self.assertEqual(restored['title'], 'Updated Calculator Pro')
+
+        # Suspended seller hides availability and listing details
+        User.objects.filter(pk=self.seller.pk).update(is_active=False)
+        suspended_entry = next(
+            x for x in self.client.get('/api/listings/wishlist/').json()['results']
+            if x['listing_id'] == self.sell_listing.id
+        )
+        self.assertFalse(suspended_entry['is_available'])
+        self.assertEqual(suspended_entry['title'], 'Unavailable Listing')
+        User.objects.filter(pk=self.seller.pk).update(is_active=True)
+
+        # Removing unavailable item works cleanly, and deleting listing cascades Wishlist entry
+        self.assertEqual(self.client.delete(f'/api/listings/wishlist/{self.rent_listing.id}/').status_code, 204)
+        self.sell_listing.delete()
+        self.assertEqual(self.client.get('/api/listings/wishlist/').json()['count'], 0)
+
+    def test_wishlist_limit_idempotent_at_limit_and_admin_config(self):
+        l3 = Listing.objects.create(
+            seller=self.seller, title='Third Item', description='Desc',
+            category='Miscellaneous', listing_type='SELL', price=Decimal('150.00'),
+        )
+        self.client.force_authenticate(user=self.buyer_verified)
+
+        with override_settings(WISHLIST_MAX_ITEMS=2):
+            self.assertEqual(self.client.post(f'/api/listings/wishlist/{self.sell_listing.id}/').status_code, 201)
+            self.assertEqual(self.client.post(f'/api/listings/wishlist/{self.rent_listing.id}/').status_code, 201)
+
+            # Repeated save of an already saved item succeeds (200) even at limit!
+            self.assertEqual(self.client.post(f'/api/listings/wishlist/{self.sell_listing.id}/').status_code, 200)
+
+            # New item exceeds limit -> 400 wishlist_limit_exceeded
+            res_over = self.client.post(f'/api/listings/wishlist/{l3.id}/')
+            self.assertEqual(res_over.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertEqual(res_over.json()['code'], 'wishlist_limit_exceeded')
+
+            # Lowered limit keeps existing saved items accessible and removable, freeing capacity
+            with override_settings(WISHLIST_MAX_ITEMS=1):
+                self.assertEqual(self.client.get('/api/listings/wishlist/').json()['count'], 2)
+                self.assertEqual(self.client.delete(f'/api/listings/wishlist/{self.sell_listing.id}/').status_code, 204)
+                self.assertEqual(self.client.get('/api/listings/wishlist/').json()['count'], 1)
+
+            # Capacity freed -> can save l3 under limit=2
+            self.assertEqual(self.client.post(f'/api/listings/wishlist/{l3.id}/').status_code, 201)
+
+        wl_admin = WishlistAdmin(Wishlist, AdminSite())
+        self.assertNotIn('mobile_number', wl_admin.list_display)
+        self.assertNotIn('university_email', wl_admin.list_display)
+
+
+class WishlistConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        self.cu, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={
+                'name': 'Chandigarh University',
+                'city': 'Mohali',
+                'state': 'Punjab',
+                'is_active': True,
+            },
+        )
+        self.seller = verify_test_user(
+            User.objects.create_user(
+                email='wlconcseller@gmail.com',
+                username='wl_conc_seller',
+                password='StrongPassword123!',
+                mobile_number='9877700001',
+            ),
+            self.cu,
+            'wlconcseller@cuchd.in',
+        )
+        self.buyer = verify_test_user(
+            User.objects.create_user(
+                email='wlconcbuyer@gmail.com',
+                username='wl_conc_buyer',
+                password='StrongPassword123!',
+                mobile_number='9877700002',
+            ),
+            self.cu,
+            'wlconcbuyer@cuchd.in',
+        )
+        self.listings = [
+            Listing.objects.create(
+                seller=self.seller,
+                title=f'Conc Item {i}',
+                description='Concurrent wishlist test',
+                category='Miscellaneous',
+                listing_type='SELL',
+                price=Decimal('100.00') + i,
+            )
+            for i in range(6)
+        ]
+
+    def test_concurrent_duplicate_saves_and_limit_enforcement(self):
+        target_id = self.listings[0].id
+
+        def save_same(_idx):
+            connections.close_all()
+            c = APIClient()
+            c.force_authenticate(user=self.buyer)
+            r = c.post(f'/api/listings/wishlist/{target_id}/')
+            connections.close_all()
+            return r.status_code
+
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            dup_codes = list(pool.map(save_same, range(5)))
+
+        self.assertTrue(all(code in (200, 201) for code in dup_codes))
+        self.assertEqual(Wishlist.objects.filter(user=self.buyer, listing_id=target_id).count(), 1)
+        Wishlist.objects.filter(user=self.buyer).delete()
+
+        # Concurrent distinct saves cannot exceed WISHLIST_MAX_ITEMS=3
+        with override_settings(WISHLIST_MAX_ITEMS=3):
+            def save_distinct(listing_obj):
+                connections.close_all()
+                c = APIClient()
+                c.force_authenticate(user=self.buyer)
+                r = c.post(f'/api/listings/wishlist/{listing_obj.id}/')
+                connections.close_all()
+                return r.status_code
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                limit_codes = list(pool.map(save_distinct, self.listings))
+
+        self.assertEqual(sum(1 for c in limit_codes if c == 201), 3)
+        self.assertEqual(sum(1 for c in limit_codes if c == 400), 3)
+        self.assertEqual(Wishlist.objects.filter(user=self.buyer).count(), 3)

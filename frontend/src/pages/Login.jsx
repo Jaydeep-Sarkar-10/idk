@@ -5,6 +5,7 @@ import { Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { signInWithPopup } from 'firebase/auth';
 import { auth, googleProvider } from '../firebase';
 import { Button } from '../components/common/Button';
+import { sanitizeReturnPath } from '../utils/redirect';
 import './Auth.css';
 
 const Login = () => {
@@ -19,7 +20,7 @@ const Login = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  const destination = location.state?.from || '/';
+  const destination = sanitizeReturnPath(location.state?.from, '/');
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });

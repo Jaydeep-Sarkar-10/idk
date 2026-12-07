@@ -11,7 +11,8 @@ from .image_service import (
     validate_and_process_listing_image,
     validate_single_image_request,
 )
-from .models import Listing
+from .models import Listing, Wishlist
+from .wishlist_service import is_listing_publicly_available
 
 User = get_user_model()
 
@@ -285,3 +286,86 @@ class ListingSerializer(serializers.ModelSerializer):
             if new_saved_name and new_saved_name != old_name:
                 delete_stored_image(storage, new_saved_name)
             raise
+
+
+class WishlistItemSerializer(serializers.ModelSerializer):
+    """
+    Dedicated serializer for Wishlist items.
+    Reflects live listing fields when active/accessible, and redacts private details
+    (price, photo, and inactive/suspended titles) when unavailable.
+    Never exposes seller personal contact details.
+    """
+    listing_id = serializers.IntegerField(source='listing.id', read_only=True)
+    saved_at = serializers.DateTimeField(source='created_at', read_only=True)
+    title = serializers.SerializerMethodField()
+    category = serializers.SerializerMethodField()
+    listing_type = serializers.CharField(source='listing.listing_type', read_only=True)
+    price = serializers.SerializerMethodField()
+    rental_price = serializers.SerializerMethodField()
+    image_url = serializers.SerializerMethodField()
+    status = serializers.SerializerMethodField()
+    is_available = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Wishlist
+        fields = (
+            'id',
+            'listing_id',
+            'title',
+            'category',
+            'listing_type',
+            'price',
+            'rental_price',
+            'image_url',
+            'status',
+            'is_available',
+            'saved_at',
+        )
+        read_only_fields = fields
+
+    def _is_available(self, obj):
+        return is_listing_publicly_available(obj.listing)
+
+    def _is_restricted_inactive(self, obj):
+        listing = obj.listing
+        seller = getattr(listing, 'seller', None)
+        if not seller or not seller.is_active:
+            return True
+        return listing.status == Listing.Status.INACTIVE
+
+    def get_is_available(self, obj):
+        return self._is_available(obj)
+
+    def get_status(self, obj):
+        listing = obj.listing
+        seller = getattr(listing, 'seller', None)
+        if not seller or not seller.is_active:
+            return Listing.Status.INACTIVE
+        return listing.status
+
+    def get_title(self, obj):
+        if self._is_restricted_inactive(obj):
+            return 'Unavailable Listing'
+        return obj.listing.title
+
+    def get_category(self, obj):
+        if self._is_restricted_inactive(obj):
+            return None
+        return obj.listing.category
+
+    def get_price(self, obj):
+        if not self._is_available(obj) or obj.listing.price is None:
+            return None
+        return f"{obj.listing.price:.2f}"
+
+    def get_rental_price(self, obj):
+        if not self._is_available(obj) or obj.listing.rental_price is None:
+            return None
+        return f"{obj.listing.rental_price:.2f}"
+
+    def get_image_url(self, obj):
+        if not self._is_available(obj) or not obj.listing.image:
+            return None
+        url = obj.listing.image.url
+        request = self.context.get('request')
+        return request.build_absolute_uri(url) if request else url

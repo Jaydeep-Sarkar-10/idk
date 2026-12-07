@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useWishlist } from '../context/useWishlist';
 import { Link, useNavigate } from 'react-router-dom';
 import { authAPI } from '../api/auth';
 import { Button } from '../components/common/Button';
-import { AlertCircle, CheckCircle2, LogOut, Edit3, ShieldCheck, GraduationCap, LayoutDashboard } from 'lucide-react';
+import { AlertCircle, CheckCircle2, LogOut, Edit3, ShieldCheck, GraduationCap, LayoutDashboard, Heart } from 'lucide-react';
 import './Auth.css';
 
 const Profile = () => {
   const { user, setUser, refreshUser, logout } = useAuth();
+  const { count: wishlistCount } = useWishlist();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -106,6 +108,12 @@ const Profile = () => {
               <Button variant="primary" size="sm" type="button">
                 <LayoutDashboard size={15} aria-hidden="true" />
                 <span>My Listings</span>
+              </Button>
+            </Link>
+            <Link to="/wishlist">
+              <Button variant="outline" size="sm" type="button">
+                <Heart size={15} aria-hidden="true" />
+                <span>Wishlist{wishlistCount > 0 ? ` (${wishlistCount})` : ''}</span>
               </Button>
             </Link>
             <Button variant="outline" size="sm" onClick={handleLogout}>

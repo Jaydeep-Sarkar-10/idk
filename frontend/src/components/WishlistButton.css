@@ -1,0 +1,98 @@
+.wishlist-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-full);
+  background-color: rgba(11, 15, 13, 0.72);
+  color: #D9C7A3;
+  border: 1px solid rgba(217, 199, 163, 0.45);
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease,
+    transform 0.16s ease;
+}
+
+.wishlist-icon-btn:hover:not(:disabled) {
+  background-color: #1F2A1F;
+  border-color: #B08D57;
+  color: #F4EFE6;
+  transform: scale(1.05);
+}
+
+.wishlist-icon-btn.saved {
+  background-color: #1F2A1F;
+  border-color: #D9C7A3;
+  color: #D9C7A3;
+}
+
+.wishlist-icon-btn:focus-visible,
+.wishlist-action-btn:focus-visible {
+  outline: 2px solid #B08D57;
+  outline-offset: 2px;
+}
+
+.wishlist-icon-btn:disabled,
+.wishlist-action-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.wishlist-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  border: 1px solid #3E5A3F;
+  background-color: rgba(217, 199, 163, 0.24);
+  color: #1F2A1F;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.wishlist-action-btn:hover:not(:disabled) {
+  background-color: rgba(217, 199, 163, 0.45);
+  border-color: #B08D57;
+}
+
+.wishlist-action-btn.saved {
+  background-color: #1F2A1F;
+  border-color: #3E5A3F;
+  color: #D9C7A3;
+}
+
+.wishlist-action-btn.saved:hover:not(:disabled) {
+  background-color: #3E5A3F;
+}
+
+.wishlist-heart-svg {
+  transition: transform 0.16s ease;
+}
+
+.wishlist-icon-btn.saved .wishlist-heart-svg,
+.wishlist-action-btn.saved .wishlist-heart-svg {
+  transform: scale(1.06);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wishlist-icon-btn,
+  .wishlist-action-btn,
+  .wishlist-heart-svg {
+    transition: none;
+  }
+
+  .wishlist-icon-btn:hover:not(:disabled),
+  .wishlist-icon-btn.saved .wishlist-heart-svg,
+  .wishlist-action-btn.saved .wishlist-heart-svg {
+    transform: none;
+  }
+}

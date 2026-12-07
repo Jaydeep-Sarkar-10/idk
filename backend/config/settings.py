@@ -268,6 +268,10 @@ LISTING_IMAGE_MAX_OUTPUT_BYTES = int(os.environ.get('LISTING_IMAGE_MAX_OUTPUT_BY
 LISTING_IMAGE_UPLOAD_MAX_PER_HOUR = int(os.environ.get('LISTING_IMAGE_UPLOAD_MAX_PER_HOUR', '10'))
 LISTING_IMAGE_UPLOAD_MAX_PER_DAY = int(os.environ.get('LISTING_IMAGE_UPLOAD_MAX_PER_DAY', '30'))
 
+# Wishlist Configuration & Throttling
+WISHLIST_MAX_ITEMS = int(os.environ.get('WISHLIST_MAX_ITEMS', '200'))
+WISHLIST_THROTTLE_RATE = os.environ.get('WISHLIST_THROTTLE_RATE', '60/min')
+
 AUTH_USER_MODEL = 'accounts.User'
 
 CORS_ALLOWED_ORIGINS = [
@@ -278,7 +282,10 @@ CORS_ALLOW_CREDENTIALS = True
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
-    )
+    ),
+    'DEFAULT_THROTTLE_RATES': {
+        'wishlist': WISHLIST_THROTTLE_RATE,
+    },
 }
 
 from datetime import timedelta

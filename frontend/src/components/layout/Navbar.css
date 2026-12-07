@@ -121,6 +121,7 @@
 }
 
 .nav-icon-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -129,6 +130,38 @@
   border-radius: var(--radius-md);
   color: var(--color-text-muted);
   transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.nav-wishlist-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
+  background-color: #1F2A1F;
+  color: #D9C7A3;
+  border: 1px solid #B08D57;
+  font-size: 0.65rem;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+}
+
+.mobile-nav-wishlist {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mobile-wishlist-count {
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background-color: #1F2A1F;
+  color: #D9C7A3;
+  font-size: 0.72rem;
+  font-weight: 700;
 }
 
 .nav-icon-btn:hover {

@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { MessageSquare, Plus, User, Bell, Menu, X } from 'lucide-react';
+import { MessageSquare, Plus, User, Bell, Menu, X, Heart } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useWishlist } from '../../context/useWishlist';
 import './Navbar.css';
 
 export const Navbar = () => {
   const { user, loading } = useAuth();
+  const { count: wishlistCount } = useWishlist();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -15,6 +17,7 @@ export const Navbar = () => {
   const isMarketplaceActive = location.pathname === '/marketplace' && !isRentalsActive;
   const isRequestsActive = location.pathname.startsWith('/requests');
   const isMyListingsActive = location.pathname.startsWith('/my-listings');
+  const isWishlistActive = location.pathname.startsWith('/wishlist');
   const isChatActive = location.pathname.startsWith('/chat');
   const isProfileActive = location.pathname.startsWith('/profile');
 
@@ -85,6 +88,22 @@ export const Navbar = () => {
             <span>Sell</span>
           </Link>
 
+          {user && (
+            <Link
+              to="/wishlist"
+              className={`nav-icon-btn nav-wishlist-btn ${isWishlistActive ? 'active' : ''}`}
+              aria-label={wishlistCount > 0 ? `My Wishlist (${wishlistCount} saved)` : 'My Wishlist'}
+              title="My Wishlist"
+            >
+              <Heart size={20} fill={wishlistCount > 0 ? 'currentColor' : 'none'} aria-hidden="true" />
+              {wishlistCount > 0 && (
+                <span className="nav-wishlist-badge" aria-hidden="true">
+                  {wishlistCount > 99 ? '99+' : wishlistCount}
+                </span>
+              )}
+            </Link>
+          )}
+
           <Link
             to="/chat"
             className={`nav-icon-btn ${isChatActive ? 'active' : ''}`}
@@ -128,6 +147,23 @@ export const Navbar = () => {
 
         {/* Mobile Quick Actions + Hamburger */}
         <div className="nav-mobile-controls mobile-only">
+          {user && (
+            <Link
+              to="/wishlist"
+              className={`nav-icon-btn nav-wishlist-btn ${isWishlistActive ? 'active' : ''}`}
+              aria-label={wishlistCount > 0 ? `My Wishlist (${wishlistCount} saved)` : 'My Wishlist'}
+              title="My Wishlist"
+              onClick={closeMobileMenu}
+            >
+              <Heart size={20} fill={wishlistCount > 0 ? 'currentColor' : 'none'} aria-hidden="true" />
+              {wishlistCount > 0 && (
+                <span className="nav-wishlist-badge" aria-hidden="true">
+                  {wishlistCount > 99 ? '99+' : wishlistCount}
+                </span>
+              )}
+            </Link>
+          )}
+
           <Link
             to="/chat"
             className={`nav-icon-btn ${isChatActive ? 'active' : ''}`}
@@ -175,13 +211,25 @@ export const Navbar = () => {
               Campus Requests
             </Link>
             {user && (
-              <Link
-                to="/my-listings"
-                className={`mobile-nav-link ${isMyListingsActive ? 'active' : ''}`}
-                onClick={closeMobileMenu}
-              >
-                My Listings
-              </Link>
+              <>
+                <Link
+                  to="/my-listings"
+                  className={`mobile-nav-link ${isMyListingsActive ? 'active' : ''}`}
+                  onClick={closeMobileMenu}
+                >
+                  My Listings
+                </Link>
+                <Link
+                  to="/wishlist"
+                  className={`mobile-nav-link mobile-nav-wishlist ${isWishlistActive ? 'active' : ''}`}
+                  onClick={closeMobileMenu}
+                >
+                  <span>My Wishlist</span>
+                  {wishlistCount > 0 && (
+                    <span className="mobile-wishlist-count">{wishlistCount}</span>
+                  )}
+                </Link>
+              </>
             )}
             <Link to="/chat" className={`mobile-nav-link ${isChatActive ? 'active' : ''}`} onClick={closeMobileMenu}>
               Messages

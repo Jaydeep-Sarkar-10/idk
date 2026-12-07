@@ -977,19 +977,51 @@ Sasta OLX provides a dedicated **Seller Workspace** at `/my-listings` and a full
 
 ---
 
+# 29. Wishlist and Saved Listings System
+
+Sasta OLX supports persistent, PostgreSQL-backed **Wishlist & Saved Listings** across Marketplace, Rentals (`/marketplace?cat=RENT`), Product Details, Desktop/Mobile Navbar, Profile, and a dedicated `/wishlist` collection page.
+
+### 29.1 Database Model & Migration
+
+* **`listings.Wishlist`** (`listings/migrations/0004_wishlist.py`): Links `user` (`CASCADE`) and `listing` (`CASCADE`) with `created_at`, unique constraint `unique_user_wishlist_listing` on `(user, listing)`, and index `(user, -created_at)`.
+* **No Duplicated Data**: Does not duplicate titles, prices, images, or seller details; reflects live `Listing` changes dynamically and deletes automatically when the user or listing is deleted (removing from Wishlist never deletes the listing).
+
+### 29.2 Wishlist API Endpoints & Configuration
+
+* `GET /api/listings/wishlist/` — Returns `{"count": N, "results": [...]}` ordered by `(-created_at, -id)` using `select_related('listing', 'listing__seller')` (no N+1 queries).
+* `GET /api/listings/wishlist/ids/` — Lightweight IDs/count endpoint (`{"count": N, "listing_ids": [...]}`) used by `WishlistContext` to synchronize heart icons across pages.
+* `POST /api/listings/wishlist/<listing_id>/` — Idempotently saves an `ACTIVE`, non-owned listing (`201` created, `200` already saved even when at the configured limit). Locked at PostgreSQL `User` row level (`transaction.atomic` + `select_for_update`) to enforce `WISHLIST_MAX_ITEMS=200` cleanly under concurrent requests.
+* `DELETE /api/listings/wishlist/<listing_id>/` — Idempotently removes a Wishlist entry (`204 No Content`), even if the listing is sold, rented, inactive, or over limit.
+* **Environment Configuration** (`backend/.env` / `backend/.env.example`):
+  * `WISHLIST_MAX_ITEMS=200`
+  * `WISHLIST_THROTTLE_RATE=60/min` (scoped `UserRateThrottle`, independent of OTP email, image upload, and phone contact quotas)
+
+### 29.3 Authorization, Availability & Privacy Rules
+
+* **Authentication**: Requires an authenticated, active user account (`IsAuthenticated` + `IsActiveAuthenticatedUser`). **Does not** require university email verification (`IsVerifiedStudent`), allowing both verified and unverified signed-in students to save items while blocking guests (`401`) and inactive accounts (`403`).
+* **Ownership & Privacy**: Always derived from `request.user`. Users cannot view/modify another user's Wishlist or save their own listings (`400 cannot_save_own_listing`). Never exposes seller phone numbers, university emails, or private descriptions.
+* **Unavailable Items**: `SOLD` and `RENTED` items stay in the Wishlist with their status badge while hiding prices and photos (`is_available=False`); `INACTIVE` or suspended-seller listings hide title, category, price, and photo (`"Unavailable Listing"`) so Wishlist cannot bypass listing visibility restrictions.
+
+### 29.4 Shared Frontend State, Integration & Manual Testing
+
+* **`WishlistContext` (`frontend/src/context/WishlistContext.jsx`)**: Loads saved IDs after login, clears immediately on logout/account switch, guards against stale out-of-order responses, and prevents duplicate per-item mutations.
+* **Manual Test**: Browse Marketplace as guest (heart click redirects to `/login` cleanly), log in, save a `SELL` and `RENT` listing, check Navbar count badge & `/wishlist`, test persistence across refresh & re-login, isolate across accounts, verify seller self-save blocked, test seller price/status (`SOLD`/`RENTED`/`INACTIVE`/reactivate/delete) live updates, and verify responsive layout (`360px`–`1920px`).
+
+---
+
 ## Project Status
 
 The project currently uses:
 
 ```text
 Frontend:
-React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing
+React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI
 
 Backend:
 Django 6.1.1 + Django REST Framework + Django Channels + Daphne ASGI + Pillow 13.0.0
 
 Database:
-PostgreSQL (Listings + Phone Contact & Image Upload Logs, Campus Requests, Chat, Universities, Verified Student Challenges & Quotas)
+PostgreSQL (Listings + Phone Contact & Image Upload Logs + Wishlist, Campus Requests, Chat, Universities, Verified Student Challenges & Quotas)
 
 Media Storage:
 Django FileSystemStorage (local dev `MEDIA_ROOT`, replaceable `STORAGES['default']`)

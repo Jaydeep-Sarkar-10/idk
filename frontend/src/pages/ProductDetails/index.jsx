@@ -6,6 +6,7 @@ import { chatAPI } from '../../api/chat';
 import { useAuth } from '../../context/AuthContext';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
+import WishlistButton from '../../components/WishlistButton';
 import {
   ArrowLeft,
   Clock,
@@ -60,6 +61,7 @@ export default function ProductDetails() {
   const [imageBusy, setImageBusy] = useState(false);
   const [imageError, setImageError] = useState('');
   const [imageSuccess, setImageSuccess] = useState('');
+  const [wishlistFeedback, setWishlistFeedback] = useState(null);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const ownerFileInputRef = useRef(null);
   const lightboxRef = useRef(null);
@@ -835,6 +837,13 @@ export default function ProductDetails() {
             </div>
           )}
 
+          {wishlistFeedback?.type === 'error' && (
+            <div className="alert alert-error" role="alert">
+              <AlertCircle size={16} aria-hidden="true" />
+              <span>{wishlistFeedback.message}</span>
+            </div>
+          )}
+
           <div className="pdetails-actions">
             {isOwner ? (
               <>
@@ -879,6 +888,14 @@ export default function ProductDetails() {
               </>
             ) : (
               <>
+                {product.status === 'ACTIVE' && (
+                  <WishlistButton
+                    listingId={product.id}
+                    sellerId={product.seller_id}
+                    variant="button"
+                    onFeedback={setWishlistFeedback}
+                  />
+                )}
                 {product.phone_contact_available && !revealedPhone && (
                   <Button
                     variant="outline"

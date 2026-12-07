@@ -6,6 +6,7 @@ from rest_framework import generics, permissions, status
 from rest_framework.exceptions import ValidationError, NotFound
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from accounts.permissions import IsVerifiedStudent
@@ -19,9 +20,14 @@ from .image_service import (
     schedule_image_cleanup_after_commit,
     validate_single_image_request,
 )
-from .models import Listing
-from .serializers import ListingSerializer
-from .permissions import IsSellerOrReadOnly
+from .models import Listing, Wishlist
+from .serializers import ListingSerializer, WishlistItemSerializer
+from .permissions import IsActiveAuthenticatedUser, IsSellerOrReadOnly
+from .wishlist_service import (
+    WishlistError,
+    remove_listing_from_wishlist,
+    save_listing_to_wishlist,
+)
 
 
 class ListingListCreateView(generics.ListCreateAPIView):
@@ -36,7 +42,7 @@ class ListingListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         queryset = (
             Listing.objects
-            .filter(status=Listing.Status.ACTIVE)
+            .filter(status=Listing.Status.ACTIVE, seller__is_active=True)
             .select_related('seller', 'seller__university')
             .annotate(effective_price=Coalesce('price', 'rental_price'))
         )
@@ -161,8 +167,10 @@ class ListingDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_object(self):
         obj = super().get_object()
-        # Non-active listings are only visible to their owner
-        if self.request.method in permissions.SAFE_METHODS and obj.status != Listing.Status.ACTIVE:
+        # Non-active listings and listings of inactive sellers are only visible to their owner
+        if self.request.method in permissions.SAFE_METHODS and (
+            obj.status != Listing.Status.ACTIVE or not obj.seller.is_active
+        ):
             if not self.request.user.is_authenticated or obj.seller_id != self.request.user.id:
                 raise NotFound('Listing not found.')
         return obj
@@ -279,3 +287,75 @@ class ListingContactView(APIView):
             if isinstance(exc, ContactRateLimitError) and exc.retry_after is not None:
                 response['Retry-After'] = str(exc.retry_after)
             return response
+
+
+class WishlistMutationThrottle(UserRateThrottle):
+    scope = 'wishlist'
+
+
+class WishlistListView(APIView):
+    """
+    Return the authenticated active user's saved Wishlist entries in a single query.
+    University verification is not required.
+    """
+    permission_classes = [permissions.IsAuthenticated, IsActiveAuthenticatedUser]
+
+    def get(self, request):
+        entries = (
+            Wishlist.objects
+            .filter(user=request.user)
+            .select_related('listing', 'listing__seller')
+            .order_by('-created_at', '-id')
+        )
+        serializer = WishlistItemSerializer(entries, many=True, context={'request': request})
+        results = serializer.data
+        return Response({'count': len(results), 'results': results}, status=status.HTTP_200_OK)
+
+
+class WishlistIdsView(APIView):
+    """
+    Lightweight endpoint returning only the authenticated user's saved listing IDs and count.
+    """
+    permission_classes = [permissions.IsAuthenticated, IsActiveAuthenticatedUser]
+
+    def get(self, request):
+        listing_ids = list(
+            Wishlist.objects
+            .filter(user=request.user)
+            .order_by('-created_at', '-id')
+            .values_list('listing_id', flat=True)
+        )
+        return Response({'count': len(listing_ids), 'listing_ids': listing_ids}, status=status.HTTP_200_OK)
+
+
+class WishlistItemView(APIView):
+    """
+    Idempotently save (POST) or remove (DELETE) a listing in the authenticated user's Wishlist.
+    """
+    permission_classes = [permissions.IsAuthenticated, IsActiveAuthenticatedUser]
+    throttle_classes = [WishlistMutationThrottle]
+
+    def post(self, request, listing_id):
+        try:
+            entry, created = save_listing_to_wishlist(request.user, listing_id)
+        except WishlistError as exc:
+            return Response(
+                {'code': exc.code, 'detail': exc.message},
+                status=exc.status_code,
+            )
+
+        serializer = WishlistItemSerializer(entry, context={'request': request})
+        return Response(
+            serializer.data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    def delete(self, request, listing_id):
+        try:
+            remove_listing_from_wishlist(request.user, listing_id)
+        except WishlistError as exc:
+            return Response(
+                {'code': exc.code, 'detail': exc.message},
+                status=exc.status_code,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)

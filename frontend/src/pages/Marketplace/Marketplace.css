@@ -320,6 +320,18 @@
   gap: var(--space-5);
 }
 
+.product-card-wrapper {
+  position: relative;
+  height: 100%;
+}
+
+.product-card-wishlist-btn {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  z-index: 3;
+}
+
 .product-card-link {
   display: block;
   height: 100%;

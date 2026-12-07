@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import ContactAttemptLog, ContactRevealLog, ImageUploadAttemptLog, Listing
+from .models import ContactAttemptLog, ContactRevealLog, ImageUploadAttemptLog, Listing, Wishlist
 
 
 @admin.register(Listing)
@@ -67,3 +67,16 @@ class ContactAttemptLogAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return False
+
+
+@admin.register(Wishlist)
+class WishlistAdmin(admin.ModelAdmin):
+    list_display = ('id', 'user_id', 'username_display', 'listing_id', 'created_at')
+    list_filter = ('created_at',)
+    search_fields = ('user__username', 'user__id', 'listing__id', 'listing__title')
+    readonly_fields = ('created_at',)
+    raw_id_fields = ('user', 'listing')
+
+    @admin.display(description='Username', ordering='user__username')
+    def username_display(self, obj):
+        return obj.user.username

@@ -170,4 +170,40 @@ export const listingsAPI = {
       cache: 'no-store',
     });
   },
+
+  /**
+   * Fetch all Wishlist items for the authenticated user.
+   */
+  async getWishlist() {
+    return requestWithAuth(`${API_BASE_URL}/api/listings/wishlist/`, {
+      method: 'GET',
+    });
+  },
+
+  /**
+   * Fetch lightweight saved listing IDs and count for the authenticated user.
+   */
+  async getWishlistIds() {
+    return requestWithAuth(`${API_BASE_URL}/api/listings/wishlist/ids/`, {
+      method: 'GET',
+    });
+  },
+
+  /**
+   * Idempotently save a listing to the authenticated user's Wishlist.
+   */
+  async saveListing(listingId) {
+    return requestWithAuth(`${API_BASE_URL}/api/listings/wishlist/${listingId}/`, {
+      method: 'POST',
+    });
+  },
+
+  /**
+   * Idempotently remove a listing from the authenticated user's Wishlist.
+   */
+  async removeSavedListing(listingId) {
+    return requestWithAuth(`${API_BASE_URL}/api/listings/wishlist/${listingId}/`, {
+      method: 'DELETE',
+    });
+  },
 };

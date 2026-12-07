@@ -225,3 +225,36 @@ class ImageUploadAttemptLog(models.Model):
 
     def __str__(self):
         return f"ImageUploadAttempt #{self.id}: user={self.user_id} accepted={self.was_accepted}"
+
+
+class Wishlist(models.Model):
+    """
+    Persistent per-user saved listing relationship.
+    Does not duplicate listing attributes; deleting a user or listing cascades cleanup.
+    """
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='wishlist_items',
+    )
+    listing = models.ForeignKey(
+        Listing,
+        on_delete=models.CASCADE,
+        related_name='wishlist_entries',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'listing'],
+                name='unique_user_wishlist_listing',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['user', '-created_at']),
+        ]
+
+    def __str__(self):
+        return f"Wishlist #{self.id}: user={self.user_id} listing={self.listing_id}"
