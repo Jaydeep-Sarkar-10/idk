@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { authAPI } from '../api/auth';
 import { Button } from '../components/common/Button';
-import { AlertCircle, CheckCircle2, LogOut, Edit3, ShieldCheck, GraduationCap } from 'lucide-react';
+import { AlertCircle, CheckCircle2, LogOut, Edit3, ShieldCheck, GraduationCap, LayoutDashboard } from 'lucide-react';
 import './Auth.css';
 
 const Profile = () => {
@@ -101,10 +101,18 @@ const Profile = () => {
             </div>
           </div>
 
-          <Button variant="outline" size="sm" onClick={handleLogout}>
-            <LogOut size={15} aria-hidden="true" />
-            <span>Log out</span>
-          </Button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+            <Link to="/my-listings">
+              <Button variant="primary" size="sm" type="button">
+                <LayoutDashboard size={15} aria-hidden="true" />
+                <span>My Listings</span>
+              </Button>
+            </Link>
+            <Button variant="outline" size="sm" onClick={handleLogout}>
+              <LogOut size={15} aria-hidden="true" />
+              <span>Log out</span>
+            </Button>
+          </div>
         </div>
 
         <div className="profile-body">

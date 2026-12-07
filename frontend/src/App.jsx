@@ -5,6 +5,8 @@ import Home from './pages/Home';
 import Marketplace from './pages/Marketplace';
 import ProductDetails from './pages/ProductDetails';
 import CreateListing from './pages/CreateListing';
+import MyListings from './pages/MyListings';
+import EditListing from './pages/EditListing';
 import Requests from './pages/Requests';
 import RequestDetails from './pages/Requests/RequestDetails';
 import Chat from './pages/Chat';
@@ -38,6 +40,8 @@ export default function App() {
             <Route element={<ProtectedRoute />}>
               <Route path="/profile" element={<Profile />} />
               <Route path="/verify-student" element={<VerifyStudent />} />
+              <Route path="/my-listings" element={<MyListings />} />
+              <Route path="/my-listings/:id/edit" element={<EditListing />} />
             </Route>
 
             <Route element={<VerifiedStudentRoute />}>

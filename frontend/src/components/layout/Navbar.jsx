@@ -14,6 +14,7 @@ export const Navbar = () => {
     new URLSearchParams(location.search).get('cat')?.toUpperCase() === 'RENT';
   const isMarketplaceActive = location.pathname === '/marketplace' && !isRentalsActive;
   const isRequestsActive = location.pathname.startsWith('/requests');
+  const isMyListingsActive = location.pathname.startsWith('/my-listings');
   const isChatActive = location.pathname.startsWith('/chat');
   const isProfileActive = location.pathname.startsWith('/profile');
 
@@ -67,6 +68,15 @@ export const Navbar = () => {
           >
             Campus Requests
           </Link>
+          {user && (
+            <Link
+              to="/my-listings"
+              className={`nav-link ${isMyListingsActive ? 'active' : ''}`}
+              aria-current={isMyListingsActive ? 'page' : undefined}
+            >
+              My Listings
+            </Link>
+          )}
         </nav>
 
         <div className="nav-actions desktop-only">
@@ -164,6 +174,15 @@ export const Navbar = () => {
             >
               Campus Requests
             </Link>
+            {user && (
+              <Link
+                to="/my-listings"
+                className={`mobile-nav-link ${isMyListingsActive ? 'active' : ''}`}
+                onClick={closeMobileMenu}
+              >
+                My Listings
+              </Link>
+            )}
             <Link to="/chat" className={`mobile-nav-link ${isChatActive ? 'active' : ''}`} onClick={closeMobileMenu}>
               Messages
             </Link>

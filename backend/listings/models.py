@@ -119,6 +119,11 @@ class Listing(models.Model):
         else:
             errors['listing_type'] = 'Listing type must be either SELL or RENT.'
 
+        if self.listing_type == self.ListingType.SELL and self.status == self.Status.RENTED:
+            errors['status'] = 'SELL listings cannot be marked as RENTED.'
+        elif self.listing_type == self.ListingType.RENT and self.status == self.Status.SOLD:
+            errors['status'] = 'RENT listings cannot be marked as SOLD.'
+
         if errors:
             raise ValidationError(errors)
 

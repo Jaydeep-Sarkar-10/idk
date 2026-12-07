@@ -17,7 +17,7 @@ from rest_framework import status
 from accounts.models import StudentVerificationChallenge, University
 from accounts.verification_service import revoke_student_verification
 from campus_requests.models import Request as CampusRequest
-from chat.models import Conversation
+from chat.models import Conversation, Message
 from listings.admin import ContactAttemptLogAdmin, ContactRevealLogAdmin
 from listings.contact_service import cleanup_old_contact_logs
 from listings.models import (
@@ -631,15 +631,22 @@ class SellerPhoneVisibilityTests(TestCase):
         self.client.force_authenticate(user=self.buyer_same_uni)
 
         # SOLD, RENTED, INACTIVE listings blocked
-        for bad_status in [Listing.Status.SOLD, Listing.Status.RENTED, Listing.Status.INACTIVE]:
-            self.sell_listing.status = bad_status
-            self.sell_listing.save()
-            res = self.client.post(f'/api/listings/{self.sell_listing.id}/contact/')
+        for target_listing, bad_status in [
+            (self.sell_listing, Listing.Status.SOLD),
+            (self.sell_listing, Listing.Status.INACTIVE),
+            (self.rent_listing, Listing.Status.RENTED),
+            (self.rent_listing, Listing.Status.INACTIVE),
+        ]:
+            target_listing.status = bad_status
+            target_listing.save()
+            res = self.client.post(f'/api/listings/{target_listing.id}/contact/')
             self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
             self.assertEqual(res.json()['code'], 'contact_not_available')
 
         self.sell_listing.status = Listing.Status.ACTIVE
         self.sell_listing.save()
+        self.rent_listing.status = Listing.Status.ACTIVE
+        self.rent_listing.save()
 
         # Missing seller mobile number
         User.objects.filter(pk=self.seller.pk).update(mobile_number=None)
@@ -1370,3 +1377,230 @@ class ListingImageLifecycleConcurrencyTests(TransactionTestCase):
         _, files = storage.listdir('listings')
         self.assertEqual(len(files), 1)
         self.assertEqual(f"listings/{files[0]}", listing.image.name)
+
+
+class MyListingsAndEditTests(TestCase):
+    def setUp(self):
+        self.media_dir = tempfile.mkdtemp(prefix='sasta_olx_mylistings_')
+        self.override = override_settings(MEDIA_ROOT=self.media_dir)
+        self.override.enable()
+        self.addCleanup(self.override.disable)
+        self.addCleanup(lambda: shutil.rmtree(self.media_dir, ignore_errors=True))
+
+        self.client = APIClient()
+        self.cu, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={
+                'name': 'Chandigarh University',
+                'city': 'Mohali',
+                'state': 'Punjab',
+                'is_active': True,
+            },
+        )
+        self.owner = verify_test_user(
+            User.objects.create_user(
+                email='mlowner@gmail.com',
+                username='ml_owner',
+                password='StrongPassword123!',
+                mobile_number='9855500001',
+            ),
+            self.cu,
+            'mlowner@cuchd.in',
+        )
+        self.other = verify_test_user(
+            User.objects.create_user(
+                email='mlother@gmail.com',
+                username='ml_other',
+                password='StrongPassword123!',
+                mobile_number='9855500002',
+            ),
+            self.cu,
+            'mlother@cuchd.in',
+        )
+
+    def test_my_listings_isolation_auth_and_all_statuses(self):
+        # Guest rejected
+        self.assertEqual(self.client.get('/api/listings/my-listings/').status_code, status.HTTP_401_UNAUTHORIZED)
+
+        l_active = Listing.objects.create(
+            seller=self.owner, title='Active Sell', description='Desc',
+            category='Miscellaneous', listing_type='SELL', price=Decimal('100.00'), status='ACTIVE',
+        )
+        l_sold = Listing.objects.create(
+            seller=self.owner, title='Sold Sell', description='Desc',
+            category='Miscellaneous', listing_type='SELL', price=Decimal('200.00'), status='SOLD',
+        )
+        l_rented = Listing.objects.create(
+            seller=self.owner, title='Rented Rent', description='Desc',
+            category='Hostel Essentials', listing_type='RENT', rental_price=Decimal('50.00'),
+            security_deposit=Decimal('500.00'), status='RENTED',
+        )
+        l_inactive = Listing.objects.create(
+            seller=self.owner, title='Inactive Item', description='Desc',
+            category='Miscellaneous', listing_type='SELL', price=Decimal('300.00'), status='INACTIVE',
+        )
+        other_listing = Listing.objects.create(
+            seller=self.other, title='Other Seller Item', description='Desc',
+            category='Miscellaneous', listing_type='SELL', price=Decimal('400.00'), status='ACTIVE',
+        )
+
+        self.client.force_authenticate(user=self.owner)
+        res = self.client.get(f'/api/listings/my-listings/?seller_id={self.other.id}')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        returned_ids = {item['id'] for item in res.json()}
+        self.assertEqual(returned_ids, {l_active.id, l_sold.id, l_rented.id, l_inactive.id})
+        self.assertNotIn(other_listing.id, returned_ids)
+
+    def test_edit_sell_rent_validation_status_compatibility_and_preservation(self):
+        self.client.force_authenticate(user=self.owner)
+
+        img_file = SimpleUploadedFile('edit_init.jpg', _make_test_image_bytes(), content_type='image/jpeg')
+        sell_res = self.client.post('/api/listings/', {
+            'title': 'Edit Sell Book',
+            'description': 'Original desc',
+            'category': 'Books & Study Materials',
+            'listing_type': 'SELL',
+            'price': '350.00',
+            'show_phone_number': True,
+            'image': img_file,
+        }, format='multipart')
+        self.assertEqual(sell_res.status_code, status.HTTP_201_CREATED)
+        sell_id = sell_res.json()['id']
+        orig_image_url = sell_res.json()['image_url']
+        self.assertIsNotNone(orig_image_url)
+
+        rent_obj = Listing.objects.create(
+            seller=self.owner,
+            title='Edit Rent Cycle',
+            description='Cycle desc',
+            category='Cycles & Mobility',
+            listing_type='RENT',
+            rental_price=Decimal('80.00'),
+            security_deposit=Decimal('800.00'),
+            show_phone_number=True,
+        )
+
+        # 1. Valid SELL edit preserving omitted image and omitted phone-sharing preference
+        res_edit_sell = self.client.patch(f'/api/listings/{sell_id}/', {
+            'title': 'Updated Sell Book',
+            'price': '425.00',
+            'seller': self.other.id,
+            'seller_id': self.other.id,
+        }, format='json')
+        self.assertEqual(res_edit_sell.status_code, status.HTTP_200_OK)
+        sell_data = res_edit_sell.json()
+        self.assertEqual(sell_data['title'], 'Updated Sell Book')
+        self.assertEqual(Decimal(sell_data['price']), Decimal('425.00'))
+        self.assertEqual(sell_data['seller_id'], self.owner.id)
+        self.assertEqual(sell_data['image_url'], orig_image_url)
+        self.assertTrue(sell_data['show_phone_number'])
+
+        # 2. Valid RENT edit
+        res_edit_rent = self.client.patch(f'/api/listings/{rent_obj.id}/', {
+            'rental_price': '95.00',
+            'security_deposit': '0.00',
+            'description': 'Updated cycle description',
+        }, format='json')
+        self.assertEqual(res_edit_rent.status_code, status.HTTP_200_OK)
+        self.assertEqual(Decimal(res_edit_rent.json()['rental_price']), Decimal('95.00'))
+        self.assertEqual(Decimal(res_edit_rent.json()['security_deposit']), Decimal('0.00'))
+        self.assertTrue(res_edit_rent.json()['show_phone_number'])
+
+        # 3. Invalid prices rejected
+        self.assertEqual(
+            self.client.patch(f'/api/listings/{sell_id}/', {'price': '0.00'}, format='json').status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            self.client.patch(f'/api/listings/{rent_obj.id}/', {'rental_price': '-10.00'}, format='json').status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            self.client.patch(f'/api/listings/{rent_obj.id}/', {'security_deposit': '-1.00'}, format='json').status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        # 4. Incompatible status & listing_type transitions rejected on backend
+        bad_sell_status = self.client.patch(f'/api/listings/{sell_id}/', {'status': 'RENTED'}, format='json')
+        self.assertEqual(bad_sell_status.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('status', bad_sell_status.json())
+
+        bad_rent_status = self.client.patch(f'/api/listings/{rent_obj.id}/', {'status': 'SOLD'}, format='json')
+        self.assertEqual(bad_rent_status.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('status', bad_rent_status.json())
+
+        # 5. Valid status transition hides from public Marketplace while preserving chat history
+        buyer = self.other
+        conv = Conversation.objects.create(
+            buyer=buyer,
+            seller=self.owner,
+            listing_id=sell_id,
+            listing_title='Updated Sell Book',
+        )
+        Message.objects.create(
+            conversation=conv,
+            sender=buyer,
+            content='Is this book still available?',
+        )
+        res_sold = self.client.patch(f'/api/listings/{sell_id}/', {'status': 'SOLD'}, format='json')
+        self.assertEqual(res_sold.status_code, status.HTTP_200_OK)
+
+        public_ids = {item['id'] for item in self.client.get('/api/listings/').json()}
+        self.assertNotIn(sell_id, public_ids)
+        self.assertIn(rent_obj.id, public_ids)
+
+        # Chat conversation remains accessible after listing marked SOLD
+        self.client.force_authenticate(user=buyer)
+        chat_res = self.client.get(f'/api/chat/conversations/{conv.id}/')
+        self.assertEqual(chat_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(chat_res.json()['listing_status'], 'SOLD')
+
+        # Revoking profile mobile number revokes consent, and omitting show_phone_number preserves False
+        self.client.force_authenticate(user=self.owner)
+        self.client.patch('/api/accounts/me/', {'mobile_number': '9855599999'}, format='json')
+        sell_obj_after = Listing.objects.get(id=sell_id)
+        self.assertFalse(sell_obj_after.show_phone_number)
+        res_omit_phone = self.client.patch(f'/api/listings/{sell_id}/', {'title': 'Title After Revoke'}, format='json')
+        self.assertEqual(res_omit_phone.status_code, status.HTTP_200_OK)
+        self.assertFalse(res_omit_phone.json()['show_phone_number'])
+
+        # 6. Non-owner cannot edit, change status, or delete
+        self.client.force_authenticate(user=buyer)
+        self.assertEqual(
+            self.client.patch(f'/api/listings/{sell_id}/', {'title': 'Hacked'}, format='json').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.patch(f'/api/listings/{sell_id}/', {'status': 'ACTIVE'}, format='json').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.delete(f'/api/listings/{sell_id}/').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # 7. Unverified owner cannot edit content/status, but retains privacy, image removal, and deletion
+        revoke_student_verification(self.owner)
+        self.client.force_authenticate(user=self.owner)
+        self.assertEqual(
+            self.client.patch(f'/api/listings/{sell_id}/', {'title': 'Unver Edit'}, format='json').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.patch(f'/api/listings/{sell_id}/', {'status': 'ACTIVE'}, format='json').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        res_priv_off = self.client.patch(f'/api/listings/{sell_id}/', {'show_phone_number': False}, format='json')
+        self.assertEqual(res_priv_off.status_code, status.HTTP_200_OK)
+        self.assertFalse(res_priv_off.json()['show_phone_number'])
+
+        with self.captureOnCommitCallbacks(execute=True):
+            res_img_rem = self.client.delete(f'/api/listings/{sell_id}/image/')
+        self.assertEqual(res_img_rem.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(self.client.delete(f'/api/listings/{sell_id}/').status_code, status.HTTP_204_NO_CONTENT)
+
+        # Chat conversation & messages remain intact after listing deletion (listing -> SET_NULL)
+        conv.refresh_from_db()
+        self.assertIsNone(conv.listing)
+        self.assertEqual(conv.listing_title, 'Updated Sell Book')
+        self.assertEqual(conv.messages.count(), 1)

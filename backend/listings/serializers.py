@@ -1,5 +1,6 @@
 from decimal import Decimal
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
 from .contact_service import is_listing_phone_contact_available, is_valid_mobile_number
@@ -151,6 +152,12 @@ class ListingSerializer(serializers.ModelSerializer):
         else:
             raise serializers.ValidationError({'listing_type': 'Listing type must be SELL or RENT.'})
 
+        effective_status = attrs.get('status', instance.status if instance else Listing.Status.ACTIVE)
+        if listing_type == Listing.ListingType.SELL and effective_status == Listing.Status.RENTED:
+            raise serializers.ValidationError({'status': 'SELL listings cannot be marked as RENTED.'})
+        if listing_type == Listing.ListingType.RENT and effective_status == Listing.Status.SOLD:
+            raise serializers.ValidationError({'status': 'RENT listings cannot be marked as SOLD.'})
+
         request = self.context.get('request')
         if attrs.get('show_phone_number') is True:
             acting_user = request.user if request and request.user.is_authenticated else None
@@ -212,6 +219,10 @@ class ListingSerializer(serializers.ModelSerializer):
                     listing.image.save(processed_image.name, processed_image, save=False)
                     saved_image_name = listing.image.name
                 listing.save()
+        except DjangoValidationError as exc:
+            if saved_image_name:
+                delete_stored_image(storage, saved_image_name)
+            raise serializers.ValidationError(exc.message_dict if hasattr(exc, 'message_dict') else exc.messages)
         except Exception:
             if saved_image_name:
                 delete_stored_image(storage, saved_image_name)
@@ -235,6 +246,22 @@ class ListingSerializer(serializers.ModelSerializer):
                 old_name = locked.image.name if locked.image else None
                 storage = locked.image.storage
 
+                if validated_data.get('show_phone_number') is True:
+                    locked_seller = User.objects.select_for_update().get(pk=locked.seller_id)
+                    if (
+                        not locked_seller.is_active
+                        or not locked_seller.is_student_verified
+                        or not locked_seller.university_id
+                        or not locked_seller.university.is_active
+                    ):
+                        raise serializers.ValidationError({
+                            'show_phone_number': 'Please verify your university email before enabling direct phone contact.'
+                        })
+                    if not is_valid_mobile_number(locked_seller.mobile_number):
+                        raise serializers.ValidationError({
+                            'show_phone_number': 'Add a mobile number to your profile to enable direct phone contact.'
+                        })
+
                 for attr, val in validated_data.items():
                     setattr(locked, attr, val)
 
@@ -250,6 +277,10 @@ class ListingSerializer(serializers.ModelSerializer):
                     schedule_image_cleanup_after_commit(storage, old_name)
 
                 return locked
+        except DjangoValidationError as exc:
+            if new_saved_name and new_saved_name != old_name:
+                delete_stored_image(storage, new_saved_name)
+            raise serializers.ValidationError(exc.message_dict if hasattr(exc, 'message_dict') else exc.messages)
         except Exception:
             if new_saved_name and new_saved_name != old_name:
                 delete_stored_image(storage, new_saved_name)

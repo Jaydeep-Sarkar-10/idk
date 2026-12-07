@@ -25,6 +25,7 @@ import {
   Lock,
   Check,
   EyeOff,
+  Pencil,
 } from 'lucide-react';
 import './ProductDetails.css';
 
@@ -165,6 +166,9 @@ export default function ProductDetails() {
       navigate(`/verify-student?next=${encodeURIComponent(`/product/${id}`)}`, {
         state: { from: `/product/${id}` },
       });
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to mark "${product.title}" as ${newStatus}?`)) {
       return;
     }
     try {
@@ -834,6 +838,12 @@ export default function ProductDetails() {
           <div className="pdetails-actions">
             {isOwner ? (
               <>
+                <Link to={`/my-listings/${product.id}/edit`}>
+                  <Button variant="primary" size="lg" type="button">
+                    <Pencil size={18} aria-hidden="true" />
+                    <span>Edit Listing</span>
+                  </Button>
+                </Link>
                 <Button
                   variant="outline"
                   size="lg"

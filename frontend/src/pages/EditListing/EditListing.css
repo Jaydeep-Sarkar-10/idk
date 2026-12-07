@@ -1,0 +1,221 @@
+.edit-listing-page {
+  --el-obsidian: #0B0F0D;
+  --el-forest: #1F2A1F;
+  --el-moss: #3E5A3F;
+  --el-sage: #8CA98C;
+  --el-champagne: #D9C7A3;
+  --el-gold: #B08D57;
+
+  max-width: 780px;
+  padding-block: var(--space-8) var(--space-16);
+}
+
+.el-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-muted);
+  margin-bottom: var(--space-4);
+}
+
+.el-back-link:hover {
+  color: var(--color-text-main);
+}
+
+.el-header {
+  background: linear-gradient(155deg, var(--el-obsidian) 0%, var(--el-forest) 100%);
+  border: 1px solid var(--el-moss);
+  border-radius: var(--radius-xl);
+  padding: var(--space-6);
+  color: #F4EFE6;
+  margin-bottom: var(--space-6);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.el-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--el-gold);
+  background: rgba(176, 141, 87, 0.14);
+  border: 1px solid rgba(176, 141, 87, 0.35);
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  margin-bottom: var(--space-2);
+}
+
+.el-title {
+  font-family: var(--font-heading);
+  font-size: clamp(1.4rem, 2.8vw, 1.85rem);
+  font-weight: 800;
+  color: var(--el-champagne);
+}
+
+.el-subtitle {
+  font-size: var(--font-size-sm);
+  color: var(--el-sage);
+  margin-top: 4px;
+}
+
+.el-header-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.el-card {
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-6);
+  box-shadow: var(--shadow-xs);
+}
+
+.el-section {
+  padding-bottom: var(--space-6);
+  margin-bottom: var(--space-6);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.el-section:last-of-type {
+  border-bottom: none;
+  padding-bottom: 0;
+  margin-bottom: var(--space-6);
+}
+
+.el-section-title {
+  font-family: var(--font-heading);
+  font-size: var(--font-size-base);
+  font-weight: 800;
+  color: var(--color-text-main);
+  margin-bottom: var(--space-4);
+}
+
+.el-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.el-field-full {
+  grid-column: 1 / -1;
+}
+
+.el-readonly-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-base);
+  border: 1px solid var(--color-border);
+  font-size: var(--font-size-sm);
+  flex-wrap: wrap;
+}
+
+.el-readonly-note {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+/* Single Photo Card */
+.el-photo-box {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background-color: var(--color-bg-base);
+}
+
+.el-photo-frame {
+  background-color: #0B0F0D;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-height: 340px;
+}
+
+.el-photo-img {
+  width: 100%;
+  max-height: 340px;
+  object-fit: contain;
+  display: block;
+}
+
+.el-photo-empty {
+  padding: var(--space-8) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+
+.el-photo-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-top: 1px solid var(--color-border);
+  flex-wrap: wrap;
+}
+
+.el-photo-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.el-actions-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-border);
+  flex-wrap: wrap;
+}
+
+.el-actions-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 600px) {
+  .el-card {
+    padding: var(--space-4);
+  }
+
+  .el-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .el-actions-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .el-actions-right {
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+}

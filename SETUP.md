@@ -941,13 +941,49 @@ Sasta OLX supports **one optional photograph per listing** (both `SELL` and `REN
 
 ---
 
+# 28. My Listings Dashboard & Complete Edit Listing Functionality
+
+Sasta OLX provides a dedicated **Seller Workspace** at `/my-listings` and a full editing page at `/my-listings/:id/edit`, reusing existing `listings` REST endpoints without additional database tables or migrations.
+
+### 28.1 Frontend Routes & Reused Endpoints
+
+* **`/my-listings`** (`ProtectedRoute`): Displays live summary metrics (**Total**, **Active**, **Sold**, **Rented**, **Inactive** across all personal listings), search by title/description/category, status/type filters, sorting (newest, oldest, recently updated, price low/high), owner status controls, edit navigation, and accessible delete confirmation modal.
+* **`/my-listings/:id/edit`** (`ProtectedRoute`): Prepopulates title, category, description, selling price (`SELL`) or daily rental rate + security deposit (`RENT`), single photograph, and phone-sharing preference (`show_phone_number`). Listing type remains read-only after creation.
+* **Reused Backend APIs**:
+  * `GET /api/listings/my-listings/`
+  * `GET /api/listings/<id>/`
+  * `PATCH /api/listings/<id>/` (JSON or `multipart/form-data` with optional replacement image or `remove_image=true`)
+  * `DELETE /api/listings/<id>/`
+  * `DELETE /api/listings/<id>/image/`
+
+### 28.2 Supported Status Transitions & Compatibility
+
+* **`SELL` Listings**: `ACTIVE` <-> `SOLD`, `ACTIVE` <-> `INACTIVE`, `SOLD` -> `INACTIVE`.
+* **`RENT` Listings**: `ACTIVE` <-> `RENTED`, `ACTIVE` <-> `INACTIVE`, `RENTED` -> `INACTIVE`.
+* Enforced cleanly in both `Listing.clean()` and `ListingSerializer.validate()` (`SELL` cannot be `RENTED`; `RENT` cannot be `SOLD`). Status updates control marketplace visibility only (not verified sales or payments) and preserve all existing chat conversations.
+
+### 28.3 Authorization, Photo & Privacy Controls
+
+* Only verified owners can edit listing details, prices, availability statuses, or replace/upload photos.
+* Unverified owners can view `/my-listings`, disable `show_phone_number` (`false`), remove existing photos, and delete listings they own without unlocking unrelated edits.
+* Omitting `image` on ordinary edits leaves the existing product photograph intact; replacing or removing deletes the old stored file cleanly after transaction commit.
+* Phone sharing remains voluntary, shows a clear notice that mobile numbers are not independently verified, and preserves automatic consent revocation if the profile mobile number is updated.
+
+### 28.4 Known Limitations & Manual Verification
+
+* Personal dashboard filtering and sorting are currently client-side over `GET /api/listings/my-listings/` (compatible with future server-side pagination).
+* `ListingSerializer` keeps backend `listing_type` update compatibility for legacy API callers while keeping the edit UI read-only.
+* **Manual Check**: Log in as a verified student, open **My Listings** from the Navbar or Profile, inspect the 5 live stats, filter/sort, edit a `SELL` and `RENT` listing (title, price/deposit, replacement/removal of photo, phone-sharing toggle), test `SOLD`/`RENTED`/`INACTIVE` transitions and Marketplace visibility, verify chat history preservation, delete a test listing via the modal, confirm non-owner API rejection, and test responsive mobile layout (`360px`–`1920px`).
+
+---
+
 ## Project Status
 
 The project currently uses:
 
 ```text
 Frontend:
-React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader
+React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing
 
 Backend:
 Django 6.1.1 + Django REST Framework + Django Channels + Daphne ASGI + Pillow 13.0.0
