@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { api } from '../../services/api';
 import { Card } from '../../components/common/Card';
 import { Badge } from '../../components/common/Badge';
@@ -18,19 +18,34 @@ import {
 } from 'lucide-react';
 import { categories } from '../../data/categories';
 import WishlistButton from '../../components/WishlistButton';
+import Pagination from '../../components/Pagination';
 import './Marketplace.css';
 
-const SKELETON_COUNT = 6;
+const PAGE_SIZE = 12;
+const SKELETON_COUNT = 12;
+const ALLOWED_SORTS = new Set(['newest', 'lowest_price', 'highest_price']);
+
+function parsePageParam(rawValue) {
+  if (!rawValue) return 1;
+  const trimmed = String(rawValue).trim();
+  if (!/^\d+$/.test(trimmed)) return 1;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : 1;
+}
 
 export default function Marketplace() {
   const [products, setProducts] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
   const [brokenImages, setBrokenImages] = useState({});
   const [wishlistFeedback, setWishlistFeedback] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   const [searchParams, setSearchParams] = useSearchParams();
+
+  // Derive committed query state directly from URL searchParams
   const rawCatParam = searchParams.get('cat') || 'ALL';
   const isTypeShorthand = rawCatParam.toUpperCase() === 'RENT' || rawCatParam.toUpperCase() === 'SELL';
   const activeCategory = isTypeShorthand ? 'ALL' : rawCatParam;
@@ -41,90 +56,296 @@ export default function Marketplace() {
       ? rawCatParam.toUpperCase()
       : 'ALL';
 
-  const [search, setSearch] = useState('');
-  const [minPrice, setMinPrice] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
-  const [sort, setSort] = useState('newest');
+  const urlSearch = (searchParams.get('search') || '').trim();
+  const urlMinPrice = (searchParams.get('min_price') || '').trim();
+  const urlMaxPrice = (searchParams.get('max_price') || '').trim();
+  const rawSort = (searchParams.get('sort') || 'newest').trim().toLowerCase();
+  const urlSort = ALLOWED_SORTS.has(rawSort) ? rawSort : 'newest';
+  const currentPage = parsePageParam(searchParams.get('page'));
 
-  const fetchListings = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError('');
-      const items = await api.getProducts({
-        category: activeCategory,
-        listing_type: filterType,
-        search,
-        min_price: minPrice,
-        max_price: maxPrice,
-        sort,
-      });
-      setProducts(items);
-    } catch (err) {
-      console.error('Failed to load listings:', err);
-      setError(err?.detail || err?.error || 'Failed to load marketplace listings.');
-    } finally {
-      setLoading(false);
+  // Controlled text inputs synced with external URL navigation (Back/Forward/Reset)
+  const urlInputsKey = `${urlSearch}\u0000${urlMinPrice}\u0000${urlMaxPrice}`;
+  const [syncedInputsKey, setSyncedInputsKey] = useState(urlInputsKey);
+  const [searchInput, setSearchInput] = useState(urlSearch);
+  const [minPriceInput, setMinPriceInput] = useState(urlMinPrice);
+  const [maxPriceInput, setMaxPriceInput] = useState(urlMaxPrice);
+
+  if (syncedInputsKey !== urlInputsKey) {
+    setSyncedInputsKey(urlInputsKey);
+    if (searchInput.trim() !== urlSearch) {
+      setSearchInput(urlSearch);
     }
-  }, [activeCategory, filterType, search, minPrice, maxPrice, sort]);
+    if (String(minPriceInput).trim() !== urlMinPrice) {
+      setMinPriceInput(urlMinPrice);
+    }
+    if (String(maxPriceInput).trim() !== urlMaxPrice) {
+      setMaxPriceInput(urlMaxPrice);
+    }
+  }
 
+  const requestSeqRef = useRef(0);
+  const lastRecoveredKeyRef = useRef('');
+  const shouldScrollOnSuccessRef = useRef(false);
+  const resultsTopRef = useRef(null);
+
+  // Debounce typed search and price inputs into URL params (replace: true to avoid history spam)
   useEffect(() => {
+    const normalizedSearch = searchInput.trim();
+    const normalizedMin = String(minPriceInput).trim();
+    const normalizedMax = String(maxPriceInput).trim();
+
+    if (
+      normalizedSearch === urlSearch &&
+      normalizedMin === urlMinPrice &&
+      normalizedMax === urlMaxPrice
+    ) {
+      return undefined;
+    }
+
     const timer = setTimeout(() => {
-      fetchListings();
-    }, 200);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (normalizedSearch) next.set('search', normalizedSearch);
+          else next.delete('search');
+
+          if (normalizedMin) next.set('min_price', normalizedMin);
+          else next.delete('min_price');
+
+          if (normalizedMax) next.set('max_price', normalizedMax);
+          else next.delete('max_price');
+
+          next.delete('page');
+          return next;
+        },
+        { replace: true }
+      );
+    }, 300);
+
     return () => clearTimeout(timer);
-  }, [fetchListings]);
+  }, [searchInput, minPriceInput, maxPriceInput, urlSearch, urlMinPrice, urlMaxPrice, setSearchParams]);
+
+  // Single managed fetch effect with AbortController and request-sequence protection
+  useEffect(() => {
+    const controller = new AbortController();
+    const requestId = ++requestSeqRef.current;
+
+    const loadPage = async () => {
+      try {
+        setLoading(true);
+        setError('');
+
+        const data = await api.getProducts(
+          {
+            page: currentPage,
+            page_size: PAGE_SIZE,
+            category: activeCategory,
+            listing_type: filterType,
+            search: urlSearch,
+            min_price: urlMinPrice,
+            max_price: urlMaxPrice,
+            sort: urlSort,
+          },
+          { signal: controller.signal }
+        );
+
+        if (controller.signal.aborted || requestId !== requestSeqRef.current) {
+          return;
+        }
+
+        const items = Array.isArray(data?.results) ? data.results : [];
+        const count = typeof data?.count === 'number' ? data.count : items.length;
+
+        // Bounded recovery if page exceeded total available pages cleanly
+        if (currentPage > 1 && count > 0 && items.length === 0) {
+          const maxValidPage = Math.max(1, Math.ceil(count / PAGE_SIZE));
+          const recoveryKey = `empty-page:${currentPage}:${activeCategory}:${filterType}:${urlSearch}:${urlMinPrice}:${urlMaxPrice}:${urlSort}`;
+          if (lastRecoveredKeyRef.current !== recoveryKey) {
+            lastRecoveredKeyRef.current = recoveryKey;
+            setSearchParams(
+              (prev) => {
+                const next = new URLSearchParams(prev);
+                if (maxValidPage <= 1) next.delete('page');
+                else next.set('page', String(maxValidPage));
+                return next;
+              },
+              { replace: true }
+            );
+            return;
+          }
+        }
+
+        lastRecoveredKeyRef.current = '';
+        setProducts(items);
+        setTotalCount(count);
+
+        if (shouldScrollOnSuccessRef.current) {
+          shouldScrollOnSuccessRef.current = false;
+          const targetEl = resultsTopRef.current;
+          if (targetEl) {
+            const prefersReducedMotion =
+              typeof window !== 'undefined' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const rectTop = targetEl.getBoundingClientRect().top + window.scrollY;
+            window.scrollTo({
+              top: Math.max(0, rectTop - 84),
+              behavior: prefersReducedMotion ? 'auto' : 'smooth',
+            });
+          }
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError' || controller.signal.aborted || requestId !== requestSeqRef.current) {
+          return;
+        }
+
+        // Handle HTTP 404 (out-of-range page after deletions/edits or invalid URL page) gracefully once
+        if (err?.status === 404 && currentPage > 1) {
+          const recoveryKey = `404:${currentPage}:${activeCategory}:${filterType}:${urlSearch}:${urlMinPrice}:${urlMaxPrice}:${urlSort}`;
+          if (lastRecoveredKeyRef.current !== recoveryKey) {
+            lastRecoveredKeyRef.current = recoveryKey;
+            setSearchParams(
+              (prev) => {
+                const next = new URLSearchParams(prev);
+                next.delete('page');
+                return next;
+              },
+              { replace: true }
+            );
+            return;
+          }
+        }
+
+        const msg =
+          err?.min_price?.[0] ||
+          err?.max_price?.[0] ||
+          err?.listing_type?.[0] ||
+          err?.page_size?.[0] ||
+          err?.detail ||
+          err?.error ||
+          'Failed to load marketplace listings.';
+        setError(Array.isArray(msg) ? msg[0] : String(msg));
+        setProducts([]);
+        setTotalCount(0);
+      } finally {
+        if (requestId === requestSeqRef.current && !controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadPage();
+
+    return () => {
+      controller.abort();
+    };
+  }, [activeCategory, filterType, urlSearch, urlMinPrice, urlMaxPrice, urlSort, currentPage, retryNonce, setSearchParams]);
 
   const handleCategorySelect = (catName) => {
-    const nextParams = new URLSearchParams(searchParams);
-    if (catName === 'ALL') {
-      nextParams.delete('cat');
-    } else {
-      nextParams.set('cat', catName);
-    }
-    setSearchParams(nextParams);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (catName === 'ALL') next.delete('cat');
+      else next.set('cat', catName);
+      next.delete('page');
+      return next;
+    });
   };
 
   const handleTypeSelect = (nextType) => {
-    const nextParams = new URLSearchParams(searchParams);
-    if (isTypeShorthand) {
-      nextParams.delete('cat');
-    }
-    if (nextType === 'ALL') {
-      nextParams.delete('type');
-    } else {
-      nextParams.set('type', nextType);
-    }
-    setSearchParams(nextParams);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (isTypeShorthand) {
+        next.delete('cat');
+      }
+      if (nextType === 'ALL') next.delete('type');
+      else next.set('type', nextType);
+      next.delete('page');
+      return next;
+    });
+  };
+
+  const handleSortChange = (nextSort) => {
+    const normalized = ALLOWED_SORTS.has(nextSort) ? nextSort : 'newest';
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (normalized === 'newest') next.delete('sort');
+      else next.set('sort', normalized);
+      next.delete('page');
+      return next;
+    });
+  };
+
+  const handleClearSearch = () => {
+    setSearchInput('');
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('search');
+      next.delete('page');
+      return next;
+    });
+  };
+
+  const handleClearPriceRange = () => {
+    setMinPriceInput('');
+    setMaxPriceInput('');
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('min_price');
+      next.delete('max_price');
+      next.delete('page');
+      return next;
+    });
   };
 
   const resetAllFilters = () => {
-    setSearch('');
-    setMinPrice('');
-    setMaxPrice('');
-    setSort('newest');
+    setSearchInput('');
+    setMinPriceInput('');
+    setMaxPriceInput('');
     setSearchParams(new URLSearchParams());
   };
+
+  const handlePageChange = (nextPage) => {
+    if (nextPage === currentPage || nextPage < 1) return;
+    shouldScrollOnSuccessRef.current = true;
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (nextPage === 1) next.delete('page');
+      else next.set('page', String(nextPage));
+      return next;
+    });
+  };
+
+  const totalPages = Math.ceil(totalCount / PAGE_SIZE);
+  const rangeStart = totalCount === 0 || products.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const rangeEnd =
+    totalCount === 0 || products.length === 0 ? 0 : Math.min(totalCount, rangeStart + products.length - 1);
 
   const hasActiveFilters =
     activeCategory !== 'ALL' ||
     filterType !== 'ALL' ||
-    Boolean(search) ||
-    Boolean(minPrice) ||
-    Boolean(maxPrice) ||
-    sort !== 'newest';
+    Boolean(urlSearch) ||
+    Boolean(urlMinPrice) ||
+    Boolean(urlMaxPrice) ||
+    urlSort !== 'newest';
+
+  const resultSummaryText = useMemo(() => {
+    if (loading) return 'Loading listings...';
+    if (error) return 'Unable to load listing count';
+    if (totalCount === 0) return '0 listings found';
+    const noun = totalCount === 1 ? 'listing' : 'listings';
+    return `${totalCount.toLocaleString('en-IN')} ${noun} found · Showing ${rangeStart}–${rangeEnd} of ${totalCount.toLocaleString('en-IN')}`;
+  }, [loading, error, totalCount, rangeStart, rangeEnd]);
 
   const pageHeading =
     filterType === 'RENT' ? 'Campus Rentals' : filterType === 'SELL' ? 'Campus Buy & Sell' : 'Marketplace';
 
   return (
-    <div className="container marketplace-page">
+    <div className="container marketplace-page" ref={resultsTopRef}>
       <div className="marketplace-top-bar">
         <div>
           <h1 className="marketplace-heading">{pageHeading}</h1>
-          <p className="marketplace-subheading">
-            {loading
-              ? 'Loading listings...'
-              : `${products.length} ${products.length === 1 ? 'listing' : 'listings'} available`}
+          <p className="marketplace-subheading" aria-live="polite">
+            {resultSummaryText}
           </p>
         </div>
 
@@ -181,7 +402,7 @@ export default function Marketplace() {
               <SlidersHorizontal size={16} aria-hidden="true" />
               <h2>Filters</h2>
             </div>
-            {hasActiveFilters && (
+            {(hasActiveFilters || Boolean(searchInput) || Boolean(minPriceInput) || Boolean(maxPriceInput)) && (
               <button type="button" className="reset-filters-btn" onClick={resetAllFilters}>
                 Reset all
               </button>
@@ -198,13 +419,13 @@ export default function Marketplace() {
                 id="mp-search"
                 type="search"
                 placeholder="Title or keyword..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
               />
-              {search && (
+              {searchInput && (
                 <button
                   type="button"
-                  onClick={() => setSearch('')}
+                  onClick={handleClearSearch}
                   className="clear-search-btn"
                   aria-label="Clear search"
                 >
@@ -250,8 +471,8 @@ export default function Marketplace() {
                 placeholder="Min"
                 aria-label="Minimum price"
                 className="field-control price-range-input"
-                value={minPrice}
-                onChange={(e) => setMinPrice(e.target.value)}
+                value={minPriceInput}
+                onChange={(e) => setMinPriceInput(e.target.value)}
               />
               <span className="price-range-sep" aria-hidden="true">
                 –
@@ -262,8 +483,8 @@ export default function Marketplace() {
                 placeholder="Max"
                 aria-label="Maximum price"
                 className="field-control price-range-input"
-                value={maxPrice}
-                onChange={(e) => setMaxPrice(e.target.value)}
+                value={maxPriceInput}
+                onChange={(e) => setMaxPriceInput(e.target.value)}
               />
             </div>
           </div>
@@ -275,8 +496,8 @@ export default function Marketplace() {
             <select
               id="mp-sort"
               className="field-control sort-select"
-              value={sort}
-              onChange={(e) => setSort(e.target.value)}
+              value={urlSort}
+              onChange={(e) => handleSortChange(e.target.value)}
             >
               <option value="newest">Newest First</option>
               <option value="lowest_price">Price: Low to High</option>
@@ -355,14 +576,42 @@ export default function Marketplace() {
                   </button>
                 </span>
               )}
-              {search && (
+              {urlSearch && (
                 <span className="active-filter-chip">
-                  <span>“{search}”</span>
+                  <span>“{urlSearch}”</span>
                   <button
                     type="button"
-                    onClick={() => setSearch('')}
+                    onClick={handleClearSearch}
                     className="chip-remove-btn"
                     aria-label="Clear search filter"
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                </span>
+              )}
+              {(urlMinPrice || urlMaxPrice) && (
+                <span className="active-filter-chip">
+                  <span>
+                    {urlMinPrice ? `₹${urlMinPrice}` : '₹0'} – {urlMaxPrice ? `₹${urlMaxPrice}` : 'Any'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleClearPriceRange}
+                    className="chip-remove-btn"
+                    aria-label="Clear price filter"
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                </span>
+              )}
+              {urlSort !== 'newest' && (
+                <span className="active-filter-chip">
+                  <span>{urlSort === 'lowest_price' ? 'Lowest Price' : 'Highest Price'}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleSortChange('newest')}
+                    className="chip-remove-btn"
+                    aria-label="Reset sort order"
                   >
                     <X size={13} aria-hidden="true" />
                   </button>
@@ -395,7 +644,7 @@ export default function Marketplace() {
               </div>
               <h2 className="empty-state-title">Unable to load listings</h2>
               <p className="empty-state-desc">{error}</p>
-              <Button variant="primary" onClick={fetchListings}>
+              <Button variant="primary" onClick={() => setRetryNonce((n) => n + 1)}>
                 Try Again
               </Button>
             </div>
@@ -404,11 +653,13 @@ export default function Marketplace() {
               <div className="empty-state-icon">
                 <PackageOpen size={24} aria-hidden="true" />
               </div>
-              <h2 className="empty-state-title">No listings found</h2>
+              <h2 className="empty-state-title">
+                {hasActiveFilters ? 'No matching listings' : 'No listings found'}
+              </h2>
               <p className="empty-state-desc">
-                {activeCategory !== 'ALL'
-                  ? `There are no active listings in "${activeCategory}" right now.`
-                  : 'No listings match your current search or filter criteria.'}
+                {hasActiveFilters
+                  ? 'No listings match your current filters.'
+                  : 'There are no active campus listings right now. Be the first to post one!'}
               </p>
               <div className="empty-actions">
                 <Link to="/sell">
@@ -416,77 +667,94 @@ export default function Marketplace() {
                 </Link>
                 {hasActiveFilters && (
                   <Button variant="outline" onClick={resetAllFilters}>
-                    Clear Filters
+                    Reset Filters
                   </Button>
                 )}
               </div>
             </div>
           ) : (
-            <div className="product-grid">
-              {products.map((product) => (
-                <div key={product.id} className="product-card-wrapper">
-                  <WishlistButton
-                    listingId={product.id}
-                    sellerId={product.seller_id}
-                    variant="icon"
-                    className="product-card-wishlist-btn"
-                    onFeedback={setWishlistFeedback}
-                  />
-                  <Link to={`/product/${product.id}`} className="product-card-link">
-                    <Card className="product-card">
-                      <div className="product-image-wrap">
-                        {product.image_url && !brokenImages[product.id] ? (
-                          <img
-                            src={product.image_url}
-                            alt={product.title}
-                            className="product-image"
-                            loading="lazy"
-                            onError={() =>
-                              setBrokenImages((prev) => ({
-                                ...prev,
-                                [product.id]: true,
-                              }))
-                            }
-                          />
-                        ) : (
-                          <div className="product-image-placeholder">
-                            <ImageIcon size={26} aria-hidden="true" />
-                            <span>No photo added</span>
-                          </div>
-                        )}
-                        <Badge type={product.type.toLowerCase()} className="badge-overlay">
-                          {product.type}
-                        </Badge>
-                      </div>
-
-                      <div className="product-info">
-                        <span className="product-cat-label">{product.category}</span>
-                        <h3 className="product-title" title={product.title}>
-                          {product.title}
-                        </h3>
-                        <p className="product-price">
-                          ₹
-                          {Number(
-                            product.type === 'RENT' ? product.rentalPrice : product.price
-                          ).toLocaleString('en-IN')}
-                          {product.type === 'RENT' && <span className="price-unit"> /day</span>}
-                        </p>
-                        <div className="product-meta">
-                          <span className="product-meta-item">
-                            <User size={13} aria-hidden="true" />
-                            {product.seller_username || product.campus}
-                          </span>
-                          <span className="product-meta-item">
-                            <Clock size={13} aria-hidden="true" />
-                            {product.postedAt}
-                          </span>
+            <>
+              <div className="product-grid">
+                {products.map((product) => (
+                  <div key={product.id} className="product-card-wrapper">
+                    <WishlistButton
+                      listingId={product.id}
+                      sellerId={product.seller_id}
+                      variant="icon"
+                      className="product-card-wishlist-btn"
+                      onFeedback={setWishlistFeedback}
+                    />
+                    <Link to={`/product/${product.id}`} className="product-card-link">
+                      <Card className="product-card">
+                        <div className="product-image-wrap">
+                          {product.image_url && !brokenImages[product.id] ? (
+                            <img
+                              src={product.image_url}
+                              alt={product.title}
+                              className="product-image"
+                              loading="lazy"
+                              decoding="async"
+                              onError={() =>
+                                setBrokenImages((prev) => ({
+                                  ...prev,
+                                  [product.id]: true,
+                                }))
+                              }
+                            />
+                          ) : (
+                            <div className="product-image-placeholder">
+                              <ImageIcon size={26} aria-hidden="true" />
+                              <span>No photo added</span>
+                            </div>
+                          )}
+                          <Badge type={product.type.toLowerCase()} className="badge-overlay">
+                            {product.type}
+                          </Badge>
                         </div>
-                      </div>
-                    </Card>
-                  </Link>
-                </div>
-              ))}
-            </div>
+
+                        <div className="product-info">
+                          <span className="product-cat-label">{product.category}</span>
+                          <h3 className="product-title" title={product.title}>
+                            {product.title}
+                          </h3>
+                          <p className="product-price">
+                            ₹
+                            {Number(
+                              product.type === 'RENT' ? product.rentalPrice : product.price
+                            ).toLocaleString('en-IN')}
+                            {product.type === 'RENT' && <span className="price-unit"> /day</span>}
+                          </p>
+                          <div className="product-meta">
+                            <span className="product-meta-item">
+                              <User size={13} aria-hidden="true" />
+                              {product.seller_username || product.campus}
+                            </span>
+                            <span className="product-meta-item">
+                              <Clock size={13} aria-hidden="true" />
+                              {product.postedAt}
+                            </span>
+                          </div>
+                        </div>
+                      </Card>
+                    </Link>
+                  </div>
+                ))}
+              </div>
+
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                onPageChange={handlePageChange}
+                disabled={loading}
+                ariaLabel={
+                  filterType === 'RENT'
+                    ? 'Rentals pagination'
+                    : filterType === 'SELL'
+                      ? 'Buy and sell pagination'
+                      : 'Marketplace pagination'
+                }
+              />
+            </>
           )}
         </section>
       </div>

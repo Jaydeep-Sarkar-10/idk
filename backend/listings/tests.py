@@ -1,14 +1,17 @@
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 import io
+import json
 import shutil
 import tempfile
+import time
 from unittest.mock import patch
 from django.test import TestCase, TransactionTestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.contrib.admin.sites import AdminSite
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import IntegrityError, connections, transaction
+from django.db import IntegrityError, connection, connections, transaction
 from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
@@ -259,38 +262,42 @@ class ListingAPITests(TestCase):
             status='SOLD'
         )
 
-        # 1. Fetch all active listings (public)
+        # 1. Fetch all active listings (public paginated response)
         res = self.client.get('/api/listings/')
         self.assertEqual(res.status_code, status.HTTP_200_OK)
-        ids = [item['id'] for item in res.json()]
+        payload = res.json()
+        self.assertEqual(payload['count'], 3)
+        self.assertIsNone(payload['next'])
+        self.assertIsNone(payload['previous'])
+        ids = [item['id'] for item in payload['results']]
         self.assertEqual(set(ids), {l1.id, l2.id, l3.id})
 
         # 2. Filter by category
         res_cat = self.client.get('/api/listings/?category=Books%20%26%20Study%20Materials')
         self.assertEqual(res_cat.status_code, status.HTTP_200_OK)
-        self.assertEqual([item['id'] for item in res_cat.json()], [l2.id])
+        self.assertEqual([item['id'] for item in res_cat.json()['results']], [l2.id])
 
         # 3. Filter by listing_type
         res_rent = self.client.get('/api/listings/?listing_type=RENT')
         self.assertEqual(res_rent.status_code, status.HTTP_200_OK)
-        self.assertEqual([item['id'] for item in res_rent.json()], [l3.id])
+        self.assertEqual([item['id'] for item in res_rent.json()['results']], [l3.id])
 
         # 4. Search by title/description
         res_search = self.client.get('/api/listings/?search=Kreyszig')
         self.assertEqual(res_search.status_code, status.HTTP_200_OK)
-        self.assertEqual([item['id'] for item in res_search.json()], [l2.id])
+        self.assertEqual([item['id'] for item in res_search.json()['results']], [l2.id])
 
         # 5. Price range filtering
         res_range = self.client.get('/api/listings/?min_price=100&max_price=500')
         self.assertEqual(res_range.status_code, status.HTTP_200_OK)
-        self.assertEqual([item['id'] for item in res_range.json()], [l2.id])
+        self.assertEqual([item['id'] for item in res_range.json()['results']], [l2.id])
 
         # 6. Sorting lowest_price / highest_price
         res_asc = self.client.get('/api/listings/?sort=lowest_price')
-        self.assertEqual([item['id'] for item in res_asc.json()], [l3.id, l2.id, l1.id])
+        self.assertEqual([item['id'] for item in res_asc.json()['results']], [l3.id, l2.id, l1.id])
 
         res_desc = self.client.get('/api/listings/?sort=highest_price')
-        self.assertEqual([item['id'] for item in res_desc.json()], [l1.id, l2.id, l3.id])
+        self.assertEqual([item['id'] for item in res_desc.json()['results']], [l1.id, l2.id, l3.id])
 
     def test_my_listings_endpoint(self):
         Listing.objects.create(
@@ -1546,7 +1553,7 @@ class MyListingsAndEditTests(TestCase):
         res_sold = self.client.patch(f'/api/listings/{sell_id}/', {'status': 'SOLD'}, format='json')
         self.assertEqual(res_sold.status_code, status.HTTP_200_OK)
 
-        public_ids = {item['id'] for item in self.client.get('/api/listings/').json()}
+        public_ids = {item['id'] for item in self.client.get('/api/listings/').json()['results']}
         self.assertNotIn(sell_id, public_ids)
         self.assertIn(rent_obj.id, public_ids)
 
@@ -1966,3 +1973,334 @@ class WishlistConcurrencyTests(TransactionTestCase):
         self.assertEqual(sum(1 for c in limit_codes if c == 201), 3)
         self.assertEqual(sum(1 for c in limit_codes if c == 400), 3)
         self.assertEqual(Wishlist.objects.filter(user=self.buyer).count(), 3)
+
+
+class ListingPaginationTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.university, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={
+                'name': 'Chandigarh University',
+                'city': 'Mohali',
+                'state': 'Punjab',
+                'is_active': True,
+            },
+        )
+        self.seller_a = verify_test_user(
+            User.objects.create_user(
+                email='pgseller1@student.edu',
+                username='pg_seller_1',
+                password='StrongPassword123!',
+                mobile_number='9877700001',
+            ),
+            self.university,
+            'pgseller1@cuchd.in',
+        )
+        self.seller_b = verify_test_user(
+            User.objects.create_user(
+                email='pgseller2@student.edu',
+                username='pg_seller_2',
+                password='StrongPassword123!',
+                mobile_number='9877700002',
+            ),
+            self.university,
+            'pgseller2@cuchd.in',
+        )
+        self.suspended_seller = verify_test_user(
+            User.objects.create_user(
+                email='pgsuspended@student.edu',
+                username='pg_suspended',
+                password='StrongPassword123!',
+                mobile_number='9877700003',
+                is_active=False,
+            ),
+            self.university,
+            'pgsuspended@cuchd.in',
+        )
+        self.viewer_unverified = User.objects.create_user(
+            email='pgviewer@gmail.com',
+            username='pg_viewer',
+            password='StrongPassword123!',
+        )
+
+    def _seed_listings(self, total_sell=20, total_rent=10):
+        sell_items = []
+        for idx in range(total_sell):
+            cat = 'Books & Study Materials' if idx % 2 == 0 else 'Electronics & Gadgets'
+            sell_items.append(
+                Listing.objects.create(
+                    seller=self.seller_a if idx % 2 == 0 else self.seller_b,
+                    title=f'Sell Item {idx:02d}' + (' Quantum' if idx == 0 else ''),
+                    description='Textbook for campus' if idx == 0 else f'Description {idx}',
+                    category=cat,
+                    listing_type=Listing.ListingType.SELL,
+                    price=Decimal(f'{100 + idx * 50}.00'),
+                    show_phone_number=True,
+                )
+            )
+
+        rent_items = []
+        for idx in range(total_rent):
+            rent_items.append(
+                Listing.objects.create(
+                    seller=self.seller_a,
+                    title=f'Rent Gear {idx:02d}',
+                    description=f'Rental gear {idx}',
+                    category='Cycles & Mobility',
+                    listing_type=Listing.ListingType.RENT,
+                    rental_price=Decimal(f'{40 + idx * 10}.00'),
+                    security_deposit=Decimal('500.00'),
+                )
+            )
+
+        # Excluded listings (SOLD, RENTED, INACTIVE, suspended seller)
+        Listing.objects.create(
+            seller=self.seller_a,
+            title='Hidden Sold Item',
+            description='Should never appear publicly',
+            category='Miscellaneous',
+            listing_type=Listing.ListingType.SELL,
+            price=Decimal('999.00'),
+            status=Listing.Status.SOLD,
+        )
+        Listing.objects.create(
+            seller=self.seller_a,
+            title='Hidden Rented Item',
+            description='Should never appear publicly',
+            category='Cycles & Mobility',
+            listing_type=Listing.ListingType.RENT,
+            rental_price=Decimal('80.00'),
+            security_deposit=Decimal('300.00'),
+            status=Listing.Status.RENTED,
+        )
+        Listing.objects.create(
+            seller=self.seller_a,
+            title='Hidden Inactive Item',
+            description='Should never appear publicly',
+            category='Miscellaneous',
+            listing_type=Listing.ListingType.SELL,
+            price=Decimal('500.00'),
+            status=Listing.Status.INACTIVE,
+        )
+        Listing.objects.create(
+            seller=self.suspended_seller,
+            title='Suspended Seller Listing',
+            description='Hidden due to suspended account',
+            category='Miscellaneous',
+            listing_type=Listing.ListingType.SELL,
+            price=Decimal('250.00'),
+            status=Listing.Status.ACTIVE,
+        )
+        return sell_items, rent_items
+
+    def test_empty_dataset_default_pages_custom_and_max_page_size(self):
+        # Empty dataset returns count 0 and empty results
+        empty_res = self.client.get('/api/listings/')
+        self.assertEqual(empty_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            empty_res.json(),
+            {'count': 0, 'next': None, 'previous': None, 'results': []},
+        )
+
+        # Seed 27 active listings (20 SELL + 7 RENT) plus 4 excluded listings
+        self._seed_listings(total_sell=20, total_rent=7)
+
+        # Default page size = 12 (guest access with custom HTTP_HOST)
+        p1 = self.client.get('/api/listings/', HTTP_HOST='marketplace.cuchd.in')
+        self.assertEqual(p1.status_code, status.HTTP_200_OK)
+        p1_data = p1.json()
+        self.assertEqual(p1_data['count'], 27)
+        self.assertEqual(len(p1_data['results']), 12)
+        self.assertIsNone(p1_data['previous'])
+        self.assertIn('marketplace.cuchd.in/api/listings/?page=2', p1_data['next'])
+        self.assertNotIn('localhost', p1_data['next'])
+
+        # Page 2 returns next 12 with valid next & previous
+        p2 = self.client.get('/api/listings/?page=2')
+        p2_data = p2.json()
+        self.assertEqual(len(p2_data['results']), 12)
+        self.assertIsNotNone(p2_data['next'])
+        self.assertIsNotNone(p2_data['previous'])
+
+        # Page 3 (last page) returns remaining 3 and next=None
+        p3 = self.client.get('/api/listings/?page=3')
+        p3_data = p3.json()
+        self.assertEqual(len(p3_data['results']), 3)
+        self.assertIsNone(p3_data['next'])
+        self.assertIsNotNone(p3_data['previous'])
+
+        # Zero overlap across pages and exact union of 27 IDs
+        ids_p1 = [item['id'] for item in p1_data['results']]
+        ids_p2 = [item['id'] for item in p2_data['results']]
+        ids_p3 = [item['id'] for item in p3_data['results']]
+        self.assertEqual(len(set(ids_p1 + ids_p2 + ids_p3)), 27)
+
+        # Custom page_size=1 minimum works, and excessive page_size=200 caps at 50 max
+        min_size_res = self.client.get('/api/listings/?page_size=1')
+        self.assertEqual(min_size_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(min_size_res.json()['results']), 1)
+
+        # Seed 30 more active listings -> total 57 active listings to test max_page_size=50 cap
+        for i in range(30):
+            Listing.objects.create(
+                seller=self.seller_b,
+                title=f'Extra {i}',
+                description='Bulk item',
+                category='Miscellaneous',
+                listing_type=Listing.ListingType.SELL,
+                price=Decimal('200.00'),
+            )
+        capped_res = self.client.get('/api/listings/?page_size=250')
+        self.assertEqual(capped_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(capped_res.json()['count'], 57)
+        self.assertEqual(len(capped_res.json()['results']), 50)
+
+        # Invalid/zero/negative page_size -> 400 (never 500); invalid/out-of-range page -> 404 (never 500)
+        for bad_size in ('0', '-5', 'abc', '1.5'):
+            bad_res = self.client.get(f'/api/listings/?page_size={bad_size}')
+            self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        for bad_page in ('0', '-2', 'abc', '999'):
+            bad_res = self.client.get(f'/api/listings/?page={bad_page}')
+            self.assertEqual(bad_res.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_filtering_search_sorting_deterministic_tiebreak_and_price_validation(self):
+        sell_items, rent_items = self._seed_listings(total_sell=18, total_rent=15)
+
+        # Combined filtering happens BEFORE pagination across entire eligible dataset
+        books_p1 = self.client.get('/api/listings/?category=Books%20%26%20Study%20Materials&page_size=4&page=1')
+        self.assertEqual(books_p1.status_code, status.HTTP_200_OK)
+        self.assertEqual(books_p1.json()['count'], 9)
+        self.assertTrue(all(x['category'] == 'Books & Study Materials' for x in books_p1.json()['results']))
+
+        # RENT-only pagination never mixes SELL listings
+        rent_p1 = self.client.get('/api/listings/?type=RENT&page=1')
+        rent_p2 = self.client.get('/api/listings/?listing_type=RENT&page=2')
+        self.assertEqual(rent_p1.json()['count'], 15)
+        self.assertEqual(len(rent_p1.json()['results']), 12)
+        self.assertEqual(len(rent_p2.json()['results']), 3)
+        self.assertTrue(all(x['listing_type'] == 'RENT' for x in rent_p1.json()['results'] + rent_p2.json()['results']))
+
+        # Search operates across entire queryset even if item was on older page
+        search_res = self.client.get('/api/listings/?search=Quantum')
+        self.assertEqual(search_res.json()['count'], 1)
+        self.assertEqual(search_res.json()['results'][0]['id'], sell_items[0].id)
+
+        # Price range filter + lowest_price sorting across pages
+        low_p1 = self.client.get('/api/listings/?min_price=100&max_price=400&sort=lowest_price&page_size=4&page=1').json()
+        low_p2 = self.client.get('/api/listings/?min_price=100&max_price=400&sort=lowest_price&page_size=4&page=2').json()
+        combined_prices = [
+            Decimal(x['price'] if x['listing_type'] == 'SELL' else x['rental_price'])
+            for x in (low_p1['results'] + low_p2['results'])
+        ]
+        self.assertEqual(combined_prices, sorted(combined_prices))
+
+        # Identical timestamps AND identical prices produce strict deterministic ordering across pages (tiebreak -id)
+        shared_ts = timezone.now()
+        tie_items = [
+            Listing.objects.create(
+                seller=self.seller_a,
+                title=f'Tie Item {i}',
+                description='Identical price & time',
+                category='Room Decor',
+                listing_type=Listing.ListingType.SELL,
+                price=Decimal('333.00'),
+            )
+            for i in range(6)
+        ]
+        Listing.objects.filter(id__in=[x.id for x in tie_items]).update(created_at=shared_ts)
+        tie_p1 = self.client.get('/api/listings/?category=Room%20Decor&sort=lowest_price&page_size=3&page=1').json()
+        tie_p2 = self.client.get('/api/listings/?category=Room%20Decor&sort=lowest_price&page_size=3&page=2').json()
+        returned_tie_ids = [x['id'] for x in (tie_p1['results'] + tie_p2['results'])]
+        self.assertEqual(returned_tie_ids, sorted([x.id for x in tie_items], reverse=True))
+
+        # Invalid & non-finite price inputs return 400 (never 500)
+        for query in (
+            'min_price=NaN',
+            'max_price=Infinity',
+            'min_price=-Infinity',
+            'min_price=abc',
+            'min_price=-10',
+            'max_price=-5',
+            'min_price=500&max_price=100',
+        ):
+            err_res = self.client.get(f'/api/listings/?{query}')
+            self.assertEqual(err_res.status_code, status.HTTP_400_BAD_REQUEST, msg=f'Expected 400 for {query}')
+
+    def test_visibility_privacy_and_bounded_query_count(self):
+        self._seed_listings(total_sell=16, total_rent=10)
+
+        # Unauthenticated, unverified, and verified buyers all browse cleanly without leaking private fields
+        for auth_user in (None, self.viewer_unverified, self.seller_b):
+            self.client.force_authenticate(user=auth_user)
+            res = self.client.get('/api/listings/?page_size=25')
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            raw = str(res.json())
+            self.assertNotIn('Hidden Sold Item', raw)
+            self.assertNotIn('Hidden Rented Item', raw)
+            self.assertNotIn('Hidden Inactive Item', raw)
+            self.assertNotIn('Suspended Seller Listing', raw)
+            self.assertNotIn('9877700001', raw)
+            self.assertNotIn('pgseller1@cuchd.in', raw)
+
+        # Query count stays identically bounded at 2 queries (COUNT + SELECT) for page_size=5 and page_size=25
+        self.client.force_authenticate(user=None)
+        with self.assertNumQueries(2):
+            res_small = self.client.get('/api/listings/?page=1&page_size=5')
+        self.assertEqual(res_small.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res_small.json()['results']), 5)
+
+        with self.assertNumQueries(2):
+            res_large = self.client.get('/api/listings/?page=1&page_size=25')
+        self.assertEqual(res_large.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res_large.json()['results']), 25)
+
+    def test_pagination_performance_benchmark_1000_listings(self):
+        from listings.serializers import ListingSerializer
+
+        Listing.objects.bulk_create([
+            Listing(
+                seller=self.seller_a if i % 2 == 0 else self.seller_b,
+                title=f'Benchmark Campus Listing {i:04d}',
+                description='Structured test listing payload for before-and-after pagination measurement.',
+                category='Electronics & Gadgets' if i % 2 == 0 else 'Books & Study Materials',
+                listing_type=Listing.ListingType.SELL,
+                price=Decimal(f'{150 + (i % 50) * 10}.00'),
+                status=Listing.Status.ACTIVE,
+            )
+            for i in range(1000)
+        ])
+
+        # Baseline (unpaginated full serialization of all 1,000 eligible rows)
+        t0 = time.perf_counter()
+        with CaptureQueriesContext(connection) as unpaginated_ctx:
+            full_qs = list(
+                Listing.objects
+                .filter(status=Listing.Status.ACTIVE, seller__is_active=True)
+                .select_related('seller', 'seller__university')
+                .order_by('-created_at', '-id')
+            )
+            full_bytes = len(json.dumps(ListingSerializer(full_qs, many=True).data).encode('utf-8'))
+        unpaginated_ms = (time.perf_counter() - t0) * 1000.0
+
+        # Paginated (GET /api/listings/?page=1&page_size=12 on same 1,000 rows)
+        self.client.force_authenticate(user=None)
+        t1 = time.perf_counter()
+        with CaptureQueriesContext(connection) as paginated_ctx:
+            res = self.client.get('/api/listings/?page=1&page_size=12')
+        paginated_ms = (time.perf_counter() - t1) * 1000.0
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        data = res.json()
+        self.assertEqual(data['count'], 1000)
+        self.assertEqual(len(data['results']), 12)
+        paginated_bytes = len(res.content)
+
+        self.assertLess(paginated_bytes, full_bytes)
+        self.assertEqual(len(paginated_ctx), 2)
+        print(
+            f"\nBENCHMARK_1000: "
+            f"unpaginated={{items:{len(full_qs)},bytes:{full_bytes},queries:{len(unpaginated_ctx)},ms:{unpaginated_ms:.2f}}} "
+            f"paginated={{items:{len(data['results'])},bytes:{paginated_bytes},queries:{len(paginated_ctx)},ms:{paginated_ms:.2f}}}"
+        )

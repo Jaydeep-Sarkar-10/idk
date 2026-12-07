@@ -224,6 +224,9 @@
 }
 
 .price-range-input {
+  min-width: 0;
+  width: 100%;
+  flex: 1;
   min-height: 38px;
   padding: 6px 10px;
 }

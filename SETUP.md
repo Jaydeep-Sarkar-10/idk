@@ -1009,16 +1009,61 @@ Sasta OLX supports persistent, PostgreSQL-backed **Wishlist & Saved Listings** a
 
 ---
 
+# 30. Marketplace Pagination & Performance Optimization
+
+Sasta OLX uses bounded server-side page-number pagination on the public Marketplace and Rentals feed (`GET /api/listings/`) so browsing retrieves only the requested slice instead of dumping all active listings at once.
+
+### 30.1 Pagination Class & Configuration
+
+* **`ListingPagination` (`listings/views.py`)**: Subclasses DRF `PageNumberPagination` (reusing the pattern established by `RequestPagination`), scoped exclusively to `ListingListCreateView`. Global DRF pagination remains disabled so `MyListingsView`, `WishlistListView`, `WishlistIdsView`, and Chat formats remain unchanged.
+* **Page Size Bounds**:
+  * **Default `page_size`**: `12`
+  * **Minimum accepted `page_size`**: `1` (values `< 1` or non-integer values return HTTP `400 Bad Request`)
+  * **Maximum `page_size`**: `50` (values `> 50` are clamped cleanly to `50`; cannot be bypassed)
+  * **Invalid / Out-of-Range `page`**: Returns HTTP `404` (`{"detail": "Invalid page."}`); never produces HTTP `500`.
+
+### 30.2 Paginated API Response & Query Parameters
+
+* **Endpoint**: `GET /api/listings/` (`AllowAny`; `POST /api/listings/` creation behavior unchanged)
+* **Supported Parameters**: `page`, `page_size`, `category` (`ALL` omitted), `listing_type` / `type` (`SELL`, `RENT`, `ALL`), `search` / `q`, `min_price`, `max_price`, `sort` (`newest`, `lowest_price`, `highest_price`).
+* **Price Validation**: Rejects negative prices, malformed strings, non-finite Decimals (`NaN`, `Infinity`, `-Infinity`), and `min_price > max_price` with HTTP `400`.
+* **Execution Order**: Active & active-seller eligibility (`status=ACTIVE`, `seller__is_active=True`) -> search -> category & type -> price filters -> deterministic sort (`-created_at, -id`, `effective_price, -created_at, -id`, or `-effective_price, -created_at, -id`) -> pagination -> serialization.
+* **Response Structure**:
+  ```json
+  {
+    "count": 240,
+    "next": "https://api.example.com/api/listings/?page=2",
+    "previous": null,
+    "results": []
+  }
+  ```
+* **Database Optimization**: Uses existing indexes (`(status, -created_at)`, `(category, status)`, `(listing_type, status)`, `(seller, -created_at)`) and `select_related('seller', 'seller__university')`, keeping SQL work at `2` bounded queries (`COUNT` + sliced `SELECT`) regardless of `page_size`.
+
+### 30.3 Frontend Pagination, URL Sync & Performance
+
+* **API Client & Service (`frontend/src/api/listings.js`, `frontend/src/services/api.js`)**: `listingsAPI.getListings(params, { signal })` and `api.getProducts(params, { signal })` preserve pagination metadata `{ count, next, previous, results }` and propagate `AbortSignal` cancellations cleanly without masking intentional aborts as network errors.
+* **URL State & Debounce (`frontend/src/pages/Marketplace/index.jsx`)**: Synchronizes `page`, `cat`, `type`, `search`, `min_price`, `max_price`, and `sort` with React Router `useSearchParams`. Typed filters (`search`, `min_price`, `max_price`) debounce `300ms` with `{ replace: true }` (no history spam), and every filter/sort/reset change resets `page` to `1`. Page transitions push browser history and smoothly scroll back to the results header (respecting `prefers-reduced-motion`).
+* **Pagination UI (`frontend/src/components/Pagination.jsx`)**: Reusable accessible component (`aria-current="page"`, bounded sliding window with ellipsis, mobile compact mode, hidden when `totalPages <= 1`, styled with the Forest Green & Champagne palette).
+* **Race Condition, Error & Out-of-Range Recovery**: Cancels superseded requests via `AbortController` and request-sequence checks; distinguishes API failures (shows `Try Again` retry button) from empty results; automatically recovers from stale out-of-range page URLs (`404`) once without infinite retry loops.
+* **Wishlist, Rentals & Images**: `WishlistContext` keeps hearts synchronized across all pages without per-card API calls; `/marketplace?cat=RENT` and `?type=RENT` share rental-only pagination; images use `loading="lazy"` and `decoding="async"` only for rendered cards.
+
+### 30.4 Known Limitations & Manual E2E Checklist
+
+* **Limitations**: Uses offset `PageNumberPagination`; concurrent inserts/deletes between page requests can shift boundary items slightly (cursor pagination was not introduced). `LIMIT/OFFSET` latency grows linearly only on very deep pages in large future datasets.
+* **Manual Checks**: Open `/marketplace`, confirm `X listings found · Showing 1–12 of X`, navigate `Next`/`Previous`/numbered pages, refresh and test browser Back/Forward, search from Page 2 (resets to Page 1), test category/sort/price filters, open Rentals (`/marketplace?cat=RENT`), toggle Wishlist hearts across pages, inspect `ProductDetails` and return, test empty filter results (`Reset Filters`), test invalid URLs like `?page=999`, test network failure `Try Again`, check Home page and responsive widths (`360px`–`1920px`).
+
+---
+
 ## Project Status
 
 The project currently uses:
 
 ```text
 Frontend:
-React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI
+React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI + Paginated Marketplace UI
 
 Backend:
-Django 6.1.1 + Django REST Framework + Django Channels + Daphne ASGI + Pillow 13.0.0
+Django 6.1.1 + Django REST Framework (bounded Marketplace & Campus Requests PageNumberPagination) + Django Channels + Daphne ASGI + Pillow 13.0.0
 
 Database:
 PostgreSQL (Listings + Phone Contact & Image Upload Logs + Wishlist, Campus Requests, Chat, Universities, Verified Student Challenges & Quotas)

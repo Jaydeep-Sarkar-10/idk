@@ -11,9 +11,12 @@ export const Navbar = () => {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const isRentalsActive =
-    location.pathname === '/marketplace' &&
-    new URLSearchParams(location.search).get('cat')?.toUpperCase() === 'RENT';
+  const marketplaceParams = location.pathname === '/marketplace' ? new URLSearchParams(location.search) : null;
+  const isRentalsActive = Boolean(
+    marketplaceParams &&
+      (marketplaceParams.get('cat')?.toUpperCase() === 'RENT' ||
+        marketplaceParams.get('type')?.toUpperCase() === 'RENT')
+  );
   const isMarketplaceActive = location.pathname === '/marketplace' && !isRentalsActive;
   const isRequestsActive = location.pathname.startsWith('/requests');
   const isMyListingsActive = location.pathname.startsWith('/my-listings');

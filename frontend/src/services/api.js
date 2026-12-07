@@ -56,10 +56,20 @@ export const mapListingToProduct = (listing) => {
 };
 
 export const api = {
-  getProducts: async (params = {}) => {
-    const data = await listingsAPI.getListings(params);
-    const items = Array.isArray(data) ? data : data.results || [];
-    return items.map(mapListingToProduct);
+  getProducts: async (params = {}, options = {}) => {
+    const data = await listingsAPI.getListings(params, options);
+    const rawItems = Array.isArray(data)
+      ? data
+      : Array.isArray(data?.results)
+        ? data.results
+        : [];
+    const results = rawItems.map(mapListingToProduct).filter(Boolean);
+    return {
+      count: typeof data?.count === 'number' && Number.isFinite(data.count) ? data.count : results.length,
+      next: data?.next ?? null,
+      previous: data?.previous ?? null,
+      results,
+    };
   },
   getProduct: async (id) => {
     const listing = await listingsAPI.getListing(id);

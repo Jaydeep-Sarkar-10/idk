@@ -25,12 +25,15 @@ async function requestWithAuth(url, options = {}) {
   let res;
   try {
     res = await doFetch();
-  } catch {
+  } catch (err) {
+    if (err?.name === 'AbortError' || options.signal?.aborted) {
+      throw err;
+    }
     throw { status: 0, code: 'network_error', detail: 'Network error. Please check your connection and try again.' };
   }
 
   // Refresh access token once on 401 if a refresh cookie is available
-  if (res.status === 401 && localStorage.getItem('access_token')) {
+  if (res.status === 401 && localStorage.getItem('access_token') && !options.signal?.aborted) {
     try {
       const refreshed = await authAPI.refreshToken();
       if (refreshed?.access) {
@@ -64,10 +67,16 @@ async function requestWithAuth(url, options = {}) {
 
 export const listingsAPI = {
   /**
-   * Fetch active listings with optional filtering, search, price range, and sorting.
+   * Fetch paginated active listings with optional filtering, search, price range, and sorting.
    */
-  async getListings(params = {}) {
+  async getListings(params = {}, options = {}) {
     const query = new URLSearchParams();
+    if (params.page !== undefined && params.page !== null && params.page !== '') {
+      query.set('page', String(params.page));
+    }
+    if (params.page_size !== undefined && params.page_size !== null && params.page_size !== '') {
+      query.set('page_size', String(params.page_size));
+    }
     if (params.category && params.category !== 'ALL') {
       query.set('category', params.category);
     }
@@ -78,10 +87,10 @@ export const listingsAPI = {
       query.set('search', params.search.trim());
     }
     if (params.min_price !== undefined && params.min_price !== '' && params.min_price !== null) {
-      query.set('min_price', params.min_price);
+      query.set('min_price', String(params.min_price).trim());
     }
     if (params.max_price !== undefined && params.max_price !== '' && params.max_price !== null) {
-      query.set('max_price', params.max_price);
+      query.set('max_price', String(params.max_price).trim());
     }
     if (params.sort) {
       query.set('sort', params.sort);
@@ -89,15 +98,35 @@ export const listingsAPI = {
 
     const qs = query.toString();
     const url = `${API_BASE_URL}/api/listings/${qs ? `?${qs}` : ''}`;
-    const res = await fetch(url, {
-      headers: getAuthHeaders(false),
-      credentials: 'include',
+    const signal = options.signal || params.signal;
+    const data = await requestWithAuth(url, {
+      method: 'GET',
+      ...(signal ? { signal } : {}),
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw data;
+
+    if (Array.isArray(data)) {
+      return {
+        count: data.length,
+        next: null,
+        previous: null,
+        results: data,
+      };
     }
-    return data;
+
+    if (!data || typeof data !== 'object' || !Array.isArray(data.results)) {
+      throw {
+        status: 500,
+        code: 'invalid_response',
+        detail: 'Unexpected response format received from marketplace API.',
+      };
+    }
+
+    return {
+      count: typeof data.count === 'number' && Number.isFinite(data.count) ? data.count : data.results.length,
+      next: data.next ?? null,
+      previous: data.previous ?? null,
+      results: data.results,
+    };
   },
 
   /**

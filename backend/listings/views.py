@@ -4,6 +4,7 @@ from django.db.models import Q
 from django.db.models.functions import Coalesce
 from rest_framework import generics, permissions, status
 from rest_framework.exceptions import ValidationError, NotFound
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
@@ -30,8 +31,38 @@ from .wishlist_service import (
 )
 
 
+class ListingPagination(PageNumberPagination):
+    """
+    Bounded server-side page-number pagination for public Marketplace listings.
+    - Default page_size: 12
+    - Accepted range: 1..50 (values > 50 are clamped to 50; malformed, zero, or negative values raise 400)
+    """
+    page_size = 12
+    page_size_query_param = 'page_size'
+    max_page_size = 50
+
+    def get_page_size(self, request):
+        if not self.page_size_query_param:
+            return self.page_size
+
+        raw_value = request.query_params.get(self.page_size_query_param)
+        if raw_value is None or not raw_value.strip():
+            return self.page_size
+
+        try:
+            parsed = int(raw_value.strip())
+        except (TypeError, ValueError):
+            raise ValidationError({'page_size': 'Page size must be a positive integer.'})
+
+        if parsed < 1:
+            raise ValidationError({'page_size': 'Page size must be at least 1.'})
+
+        return min(parsed, self.max_page_size)
+
+
 class ListingListCreateView(generics.ListCreateAPIView):
     serializer_class = ListingSerializer
+    pagination_class = ListingPagination
     parser_classes = (JSONParser, MultiPartParser, FormParser)
 
     def get_permissions(self):
@@ -49,6 +80,13 @@ class ListingListCreateView(generics.ListCreateAPIView):
 
         params = self.request.query_params
 
+        # Search by title and description across the full eligible dataset
+        search = (params.get('search') or params.get('q') or '').strip()
+        if search:
+            queryset = queryset.filter(
+                Q(title__icontains=search) | Q(description__icontains=search)
+            )
+
         # Filter by category
         category = params.get('category', '').strip()
         if category and category.upper() != 'ALL':
@@ -62,42 +100,44 @@ class ListingListCreateView(generics.ListCreateAPIView):
             else:
                 raise ValidationError({'listing_type': 'Invalid listing_type. Must be SELL or RENT.'})
 
-        # Search by title and description
-        search = (params.get('search') or params.get('q') or '').strip()
-        if search:
-            queryset = queryset.filter(
-                Q(title__icontains=search) | Q(description__icontains=search)
-            )
-
-        # Price-range filtering
+        # Price-range validation & filtering (rejects non-finite Decimals and inverted ranges safely)
+        min_price = None
         min_price_raw = params.get('min_price', '').strip()
         if min_price_raw:
             try:
                 min_price = Decimal(min_price_raw)
-                if min_price < Decimal('0.00'):
-                    raise ValidationError({'min_price': 'Minimum price cannot be negative.'})
-                queryset = queryset.filter(effective_price__gte=min_price)
             except InvalidOperation:
                 raise ValidationError({'min_price': 'Invalid minimum price value.'})
+            if not min_price.is_finite():
+                raise ValidationError({'min_price': 'Invalid minimum price value.'})
+            if min_price < Decimal('0.00'):
+                raise ValidationError({'min_price': 'Minimum price cannot be negative.'})
+            queryset = queryset.filter(effective_price__gte=min_price)
 
+        max_price = None
         max_price_raw = params.get('max_price', '').strip()
         if max_price_raw:
             try:
                 max_price = Decimal(max_price_raw)
-                if max_price < Decimal('0.00'):
-                    raise ValidationError({'max_price': 'Maximum price cannot be negative.'})
-                queryset = queryset.filter(effective_price__lte=max_price)
             except InvalidOperation:
                 raise ValidationError({'max_price': 'Invalid maximum price value.'})
+            if not max_price.is_finite():
+                raise ValidationError({'max_price': 'Invalid maximum price value.'})
+            if max_price < Decimal('0.00'):
+                raise ValidationError({'max_price': 'Maximum price cannot be negative.'})
+            queryset = queryset.filter(effective_price__lte=max_price)
 
-        # Sorting
+        if min_price is not None and max_price is not None and min_price > max_price:
+            raise ValidationError({'min_price': 'Minimum price cannot exceed maximum price.'})
+
+        # Deterministic sorting with listing id as final tie-breaker
         sort = (params.get('sort') or params.get('ordering') or 'newest').strip().lower()
         if sort in ('lowest_price', 'price_asc', 'lowest', 'price'):
-            queryset = queryset.order_by('effective_price', '-created_at')
+            queryset = queryset.order_by('effective_price', '-created_at', '-id')
         elif sort in ('highest_price', 'price_desc', 'highest', '-price'):
-            queryset = queryset.order_by('-effective_price', '-created_at')
+            queryset = queryset.order_by('-effective_price', '-created_at', '-id')
         else:
-            queryset = queryset.order_by('-created_at')
+            queryset = queryset.order_by('-created_at', '-id')
 
         return queryset
 
