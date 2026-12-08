@@ -138,6 +138,7 @@ export default function Chat() {
           setConversations((prev) =>
             prev.map((c) => (c.id === activeConvId ? { ...c, unread_count: 0 } : c))
           );
+          window.dispatchEvent(new CustomEvent('sasta:chat-activity'));
         }
       } catch (err) {
         if (isMounted) {
@@ -217,6 +218,7 @@ export default function Chat() {
                   return c;
                 })
               );
+              window.dispatchEvent(new CustomEvent('sasta:chat-activity'));
             } else if (data.type === 'error') {
               console.warn('WebSocket message error:', data.error);
               if (data.code === 'student_verification_required') {

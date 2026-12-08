@@ -1088,16 +1088,59 @@ Sasta OLX provides public seller storefronts at `/seller/:id` backed by the exis
 
 ---
 
+# 32. Complete In-App Notification System
+
+Sasta OLX includes a dedicated, persistent PostgreSQL-backed **In-App Notification System** (`notifications` Django app + React Notification Bell, Dropdown, and `/notifications` Center) covering chat messages, Campus Request replies, and Wishlist price/availability updates without extra paid infrastructure.
+
+### 32.1 Notification Application, Model & Constraints
+
+* **Django Application**: Registered `'notifications'` in `INSTALLED_APPS` and mounted at `/api/notifications/` (`config/urls.py`).
+* **`notifications.Notification`** (`notifications/migrations/0001_initial.py`):
+  * Links `recipient` (`CASCADE`), optional `actor` (`SET_NULL`), and optional `listing` / `conversation` / `campus_request` (`SET_NULL` so deleting a linked object preserves notification history gracefully).
+  * Indexes: `(recipient, -updated_at, -id)`, `(recipient, is_read, -updated_at)`, `(recipient, notification_type, -updated_at)`, and `(updated_at)`.
+  * Constraints: `group_count >= 1`, partial `UniqueConstraint(recipient, conversation)` where `is_read=False` and `notification_type IN ('NEW_MESSAGE', 'CAMPUS_REQUEST_RESPONSE')`, and partial `UniqueConstraint(recipient, dedup_key)` where `dedup_key IS NOT NULL`.
+* **Supported Types**: `NEW_MESSAGE`, `CAMPUS_REQUEST_RESPONSE`, `WISHLIST_PRICE_DROP`, `WISHLIST_LISTING_UNAVAILABLE`, `WISHLIST_LISTING_AVAILABLE`.
+
+### 32.2 Event Integrations & Transaction / Locking Strategy
+
+* **Chat & Campus Requests (`chat/consumers.py`, `chat/views.py`)**:
+  * After `Message.objects.create` + `Conversation.updated_at` commit atomically inside `ChatConsumer._save_message`, `notify_chat_message_persisted` runs in its own exception-isolated atomic transaction (before `channel_layer.group_send`) so DB locks are never held over network I/O and notification failures cannot corrupt chat delivery.
+  * Locks only the active recipient `User` row (`select_for_update`) and groups repeated unread messages in the same conversation into one unread card (`group_count += 1`) without copying private message text.
+  * Conversations linked to a `CampusRequest` emit a single `CAMPUS_REQUEST_RESPONSE` (never duplicate `NEW_MESSAGE`).
+  * Opening a conversation in `MessageListView` marks unread chat notifications for that conversation read up to `read_cutoff` without clearing other conversations or concurrent newer arrivals, while notification read/delete actions never alter `chat.Message.is_read`.
+* **Wishlist Price & Availability (`listings/serializers.py`)**:
+  * `ListingSerializer.update` captures actual persisted previous state under `Listing.select_for_update()` and schedules `dispatch_wishlist_listing_update_notifications` via `transaction.on_commit`, ensuring failed updates emit zero notifications and deposit changes never masquerade as price drops.
+  * Fan-out fetches eligible Wishlist recipient IDs in 1 query and inserts via `bulk_create(..., ignore_conflicts=True)` (note: synchronous `on_commit` fan-out suits campus scale; larger future follower counts should move to an async queue).
+
+### 32.3 API Endpoints, Authentication & Privacy
+
+* `GET /api/notifications/?page=1&unread=true&category=messages|marketplace` (`NotificationPagination`, default `20`, max `50`)
+* `GET /api/notifications/unread-count/` -> `{"unread_count": N}`
+* `PATCH /api/notifications/<id>/read/` — Idempotent recipient-only mark read
+* `POST /api/notifications/mark-all-read/` — Bulk update scoped to `request.user` up to timestamp cutoff
+* `DELETE /api/notifications/<id>/` — Deletes only the user's notification without touching linked objects
+* **Security & Privacy**: Requires `IsActiveAuthenticatedUser` (`is_active=True`; university verification not required). All endpoints emit `Cache-Control: private, no-store`, restrict ownership to `request.user` (`404` on foreign/missing IDs), and validate `target_url` on read from live visibility (`SOLD`/`RENTED`/`INACTIVE`/deleted listings fall back to `/wishlist`).
+
+### 32.4 Polling, Retention & Admin
+
+* **Frontend State & Polling (`NotificationContext.jsx`)**: Fetches unread count when authenticated, polls every `30s` (`VITE_NOTIFICATION_POLL_INTERVAL_MS` configurable), pauses on hidden tabs, refreshes on tab focus/visibility or `'sasta:chat-activity'` events, backs off exponentially (`30s -> 60s -> 120s -> 180s`) while retaining prior counts on network errors, and clears state on logout/account switch. Polling is lightweight periodic sync (not push/WebSocket delivery).
+* **Navbar Bell, Dropdown & `/notifications`**: Replaced the Navbar placeholder with an accessible bell + unread badge (`99+`), desktop 5-item preview dropdown (outside-click & Escape close), mobile quick-bell link, and protected `/notifications` inbox (`All`, `Unread`, `Messages`, `Marketplace`).
+* **Retention & Cleanup**: Configured via `NOTIFICATION_RETENTION_DAYS=90` (`.env.example` / `settings.py`). Run `python manage.py cleanup_notifications [--days N] [--dry-run]` via cron/scheduler in production (no background worker added).
+* **Admin**: Registered `NotificationAdmin` with read-only generated fields and `has_add_permission = False`.
+* **Manual Test**: Log in with Account A and Account B across two sessions, send chat messages (verify grouping, bell count, dropdown click-to-open, read sync, unrelated conversation preserved), test Campus Request responses, save Account A's listing in Account B's Wishlist and trigger price drops (`SELL`/`RENT`) + `SOLD`/`RENTED`/`INACTIVE`/reactivate transitions, verify `/notifications` pagination/filters/mark-all/delete/cleanup command, account isolation, logout reset, and responsive widths (`360px`–`1920px`).
+
+---
+
 ## Project Status
 
 The project currently uses:
 
 ```text
 Frontend:
-React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI + Paginated Marketplace & Public Seller Profiles
+React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI + Paginated Marketplace & Public Seller Profiles + In-App Notification Center
 
 Backend:
-Django 6.1.1 + Django REST Framework (bounded Marketplace & Campus Requests PageNumberPagination + Public Seller Profiles) + Django Channels + Daphne ASGI + Pillow 13.0.0
+Django 6.1.1 + Django REST Framework (bounded Marketplace, Campus Requests & Notifications PageNumberPagination + Public Seller Profiles + Notifications App) + Django Channels + Daphne ASGI + Pillow 13.0.0
 
 Database:
 PostgreSQL (Listings + Phone Contact & Image Upload Logs + Wishlist, Campus Requests, Chat, Universities, Verified Student Challenges & Quotas)

@@ -1,8 +1,10 @@
 from decimal import Decimal
+import logging
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
+from notifications.services import dispatch_wishlist_listing_update_notifications
 from .contact_service import is_listing_phone_contact_available, is_valid_mobile_number
 from .image_service import (
     ImageValidationError,
@@ -14,6 +16,7 @@ from .image_service import (
 from .models import Listing, Wishlist
 from .wishlist_service import is_listing_publicly_available
 
+logger = logging.getLogger(__name__)
 User = get_user_model()
 
 
@@ -254,6 +257,12 @@ class ListingSerializer(serializers.ModelSerializer):
                 old_name = locked.image.name if locked.image else None
                 storage = locked.image.storage
 
+                # Capture actual persisted prior state under row lock before applying validated updates
+                old_status = locked.status
+                old_listing_type = locked.listing_type
+                old_price = locked.price
+                old_rental_price = locked.rental_price
+
                 if validated_data.get('show_phone_number') is True:
                     locked_seller = User.objects.select_for_update().get(pk=locked.seller_id)
                     if (
@@ -283,6 +292,35 @@ class ListingSerializer(serializers.ModelSerializer):
 
                 if (processed_image is not None or wants_remove) and old_name and old_name != new_saved_name:
                     schedule_image_cleanup_after_commit(storage, old_name)
+
+                listing_pk = locked.pk
+                new_status = locked.status
+                new_listing_type = locked.listing_type
+                new_price = locked.price
+                new_rental_price = locked.rental_price
+                version_token = f'{locked.updated_at.timestamp():.6f}'
+
+                def _dispatch_notifications():
+                    try:
+                        dispatch_wishlist_listing_update_notifications(
+                            listing_id=listing_pk,
+                            old_status=old_status,
+                            new_status=new_status,
+                            old_listing_type=old_listing_type,
+                            new_listing_type=new_listing_type,
+                            old_price=old_price,
+                            new_price=new_price,
+                            old_rental_price=old_rental_price,
+                            new_rental_price=new_rental_price,
+                            version_token=version_token,
+                        )
+                    except Exception:
+                        logger.exception(
+                            'Failed to dispatch Wishlist notifications for listing %s',
+                            listing_pk,
+                        )
+
+                transaction.on_commit(_dispatch_notifications)
 
                 return locked
         except DjangoValidationError as exc:

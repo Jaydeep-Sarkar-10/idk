@@ -1,10 +1,14 @@
+import logging
 import time
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from channels.db import database_sync_to_async
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.utils import timezone
+from notifications.services import notify_chat_message_persisted
 from .models import Conversation, Message
 
+logger = logging.getLogger(__name__)
 User = get_user_model()
 
 
@@ -163,26 +167,38 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             if not is_verified:
                 return 'not_verified', None
 
-            conv = Conversation.objects.get(id=conversation_id)
-            if conv.buyer_id != user_id and conv.seller_id != user_id:
-                return 'denied', None
+            with transaction.atomic():
+                conv = Conversation.objects.get(id=conversation_id)
+                if conv.buyer_id != user_id and conv.seller_id != user_id:
+                    return 'denied', None
 
-            msg = Message.objects.create(
-                conversation=conv,
-                sender_id=user_id,
-                content=content
-            )
-            conv.updated_at = timezone.now()
-            conv.save(update_fields=['updated_at'])
+                msg = Message.objects.create(
+                    conversation=conv,
+                    sender_id=user_id,
+                    content=content
+                )
+                conv.updated_at = timezone.now()
+                conv.save(update_fields=['updated_at'])
 
-            return 'ok', {
-                'id': msg.id,
-                'conversation_id': conv.id,
-                'sender_id': msg.sender_id,
-                'sender_username': msg.sender.username,
-                'content': msg.content,
-                'is_read': msg.is_read,
-                'created_at': msg.created_at.isoformat()
-            }
+                payload = {
+                    'id': msg.id,
+                    'conversation_id': conv.id,
+                    'sender_id': msg.sender_id,
+                    'sender_username': msg.sender.username,
+                    'content': msg.content,
+                    'is_read': msg.is_read,
+                    'created_at': msg.created_at.isoformat()
+                }
+
+            # Persist notification outside the message commit so notification errors never corrupt chat
+            try:
+                notify_chat_message_persisted(
+                    conversation_id=conv.id,
+                    sender_id=user_id,
+                )
+            except Exception:
+                logger.exception('Failed to create notification for conversation %s message %s', conv.id, msg.id)
+
+            return 'ok', payload
         except Exception:
             return 'denied', None

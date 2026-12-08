@@ -1,7 +1,9 @@
+import logging
 import secrets
 from django.core.signing import TimestampSigner
 from django.core.cache import cache
 from django.db.models import Q
+from django.utils import timezone
 from rest_framework import generics, permissions, status
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -9,12 +11,15 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.exceptions import PermissionDenied, NotFound
 
 from accounts.permissions import IsVerifiedStudent
+from notifications.services import mark_conversation_notifications_read
 from .models import Conversation, Message
 from .serializers import (
     ConversationListSerializer,
     CreateConversationSerializer,
     MessageSerializer,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class StandardResultsSetPagination(PageNumberPagination):
@@ -82,13 +87,25 @@ class MessageListView(generics.ListAPIView):
         if not conversation.is_participant(user):
             raise PermissionDenied("You are not authorized to view messages in this conversation.")
 
-        # Mark unread messages sent by the other user as read
+        # Mark unread messages sent by the other user as read up to cutoff
+        read_cutoff = timezone.now()
         unread_msgs = Message.objects.filter(
             conversation=conversation,
-            is_read=False
+            is_read=False,
+            created_at__lte=read_cutoff,
         ).exclude(sender=user)
         if unread_msgs.exists():
             unread_msgs.update(is_read=True)
+
+        # Sync grouped chat notifications for this conversation only without swallowing newer arrivals
+        try:
+            mark_conversation_notifications_read(
+                user_id=user.id,
+                conversation_id=conversation.id,
+                cutoff=read_cutoff,
+            )
+        except Exception:
+            logger.exception('Failed to sync notification read state for conversation %s', conversation.id)
 
         return conversation.messages.select_related('sender').order_by('created_at')
 

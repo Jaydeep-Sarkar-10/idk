@@ -3,11 +3,14 @@ import { Link, useLocation } from 'react-router-dom';
 import { MessageSquare, Plus, User, Bell, Menu, X, Heart } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useWishlist } from '../../context/useWishlist';
+import { useNotifications } from '../../context/useNotifications';
+import NotificationBell from '../NotificationBell';
 import './Navbar.css';
 
 export const Navbar = () => {
   const { user, loading } = useAuth();
   const { count: wishlistCount } = useWishlist();
+  const { unreadCount } = useNotifications();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -21,6 +24,7 @@ export const Navbar = () => {
   const isRequestsActive = location.pathname.startsWith('/requests');
   const isMyListingsActive = location.pathname.startsWith('/my-listings');
   const isWishlistActive = location.pathname.startsWith('/wishlist');
+  const isNotificationsActive = location.pathname.startsWith('/notifications');
   const isChatActive = location.pathname.startsWith('/chat');
   const isProfileActive = location.pathname.startsWith('/profile');
 
@@ -116,14 +120,7 @@ export const Navbar = () => {
             <MessageSquare size={20} aria-hidden="true" />
           </Link>
 
-          <Link
-            to="/notifications"
-            className="nav-icon-btn"
-            aria-label="Notifications (coming soon)"
-            title="Notifications (coming soon)"
-          >
-            <Bell size={20} aria-hidden="true" />
-          </Link>
+          {user && <NotificationBell isPageActive={isNotificationsActive} />}
 
           {loading ? (
             <div className="nav-icon-btn nav-loading-placeholder" aria-hidden="true">
@@ -175,6 +172,22 @@ export const Navbar = () => {
           >
             <MessageSquare size={20} aria-hidden="true" />
           </Link>
+          {user && (
+            <Link
+              to="/notifications"
+              className={`nav-icon-btn ${isNotificationsActive ? 'active' : ''}`}
+              aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
+              title="Notifications"
+              onClick={closeMobileMenu}
+            >
+              <Bell size={20} aria-hidden="true" />
+              {unreadCount > 0 && (
+                <span className="nav-notif-badge" aria-hidden="true">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
+            </Link>
+          )}
           <button
             type="button"
             className="nav-icon-btn"
@@ -237,9 +250,18 @@ export const Navbar = () => {
             <Link to="/chat" className={`mobile-nav-link ${isChatActive ? 'active' : ''}`} onClick={closeMobileMenu}>
               Messages
             </Link>
-            <Link to="/notifications" className="mobile-nav-link" onClick={closeMobileMenu}>
-              Notifications <span className="mobile-nav-note">(Coming soon)</span>
-            </Link>
+            {user && (
+              <Link
+                to="/notifications"
+                className={`mobile-nav-link mobile-nav-wishlist ${isNotificationsActive ? 'active' : ''}`}
+                onClick={closeMobileMenu}
+              >
+                <span>Notifications</span>
+                {unreadCount > 0 && (
+                  <span className="mobile-wishlist-count">{unreadCount > 99 ? '99+' : unreadCount}</span>
+                )}
+              </Link>
+            )}
 
             <div className="mobile-nav-divider" />
 

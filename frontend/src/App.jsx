@@ -9,6 +9,7 @@ import CreateListing from './pages/CreateListing';
 import MyListings from './pages/MyListings';
 import EditListing from './pages/EditListing';
 import Wishlist from './pages/Wishlist';
+import Notifications from './pages/Notifications';
 import Requests from './pages/Requests';
 import RequestDetails from './pages/Requests/RequestDetails';
 import Chat from './pages/Chat';
@@ -20,13 +21,15 @@ import ProtectedRoute from './components/ProtectedRoute';
 import VerifiedStudentRoute from './components/VerifiedStudentRoute';
 import { AuthProvider } from './context/AuthContext';
 import { WishlistProvider } from './context/WishlistContext';
+import { NotificationProvider } from './context/NotificationContext';
 
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
         <WishlistProvider>
-          <a href="#main-content" className="skip-link visually-hidden">
+          <NotificationProvider>
+            <a href="#main-content" className="skip-link visually-hidden">
             Skip to main content
           </a>
           <Navbar />
@@ -48,6 +51,7 @@ export default function App() {
                 <Route path="/my-listings" element={<MyListings />} />
                 <Route path="/my-listings/:id/edit" element={<EditListing />} />
                 <Route path="/wishlist" element={<Wishlist />} />
+                <Route path="/notifications" element={<Notifications />} />
               </Route>
 
               <Route element={<VerifiedStudentRoute />}>
@@ -56,6 +60,7 @@ export default function App() {
               </Route>
             </Routes>
           </main>
+          </NotificationProvider>
         </WishlistProvider>
       </AuthProvider>
     </BrowserRouter>

@@ -25,6 +25,7 @@ urlpatterns = [
     path('api/listings/', include('listings.urls')),
     path('api/requests/', include('campus_requests.urls')),
     path('api/chat/', include('chat.urls')),
+    path('api/notifications/', include('notifications.urls')),
 ]
 
 if settings.DEBUG:

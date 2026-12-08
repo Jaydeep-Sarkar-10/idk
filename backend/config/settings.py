@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     'listings',
     'campus_requests',
     'chat',
+    'notifications',
 ]
 
 MIDDLEWARE = [
@@ -271,6 +272,9 @@ LISTING_IMAGE_UPLOAD_MAX_PER_DAY = int(os.environ.get('LISTING_IMAGE_UPLOAD_MAX_
 # Wishlist Configuration & Throttling
 WISHLIST_MAX_ITEMS = int(os.environ.get('WISHLIST_MAX_ITEMS', '200'))
 WISHLIST_THROTTLE_RATE = os.environ.get('WISHLIST_THROTTLE_RATE', '60/min')
+
+# In-App Notification Retention
+NOTIFICATION_RETENTION_DAYS = int(os.environ.get('NOTIFICATION_RETENTION_DAYS', '90'))
 
 AUTH_USER_MODEL = 'accounts.User'
 
