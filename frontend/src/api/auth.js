@@ -119,7 +119,8 @@ export const authAPI = {
           res = await doFetch();
         }
       } catch {
-        // Fall through to error handling
+        localStorage.removeItem('access_token');
+        window.dispatchEvent(new CustomEvent('sasta:session-invalidated'));
       }
     }
 
@@ -201,5 +202,58 @@ export const authAPI = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+
+  async _publicPost(path, payload, options = {}) {
+    let res;
+    try {
+      res = await fetch(`${API_BASE_URL}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError' || options.signal?.aborted) {
+        throw err;
+      }
+      throw {
+        status: 0,
+        code: 'network_error',
+        detail: 'Network error. Please check your connection and try again.',
+      };
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const retryAfterHeader = res.headers.get('Retry-After');
+      const errObj = typeof data === 'object' && data !== null ? { ...data } : { detail: 'Request failed.' };
+      errObj.status = res.status;
+      if (retryAfterHeader && !errObj.retry_after) {
+        const parsedRetry = parseInt(retryAfterHeader, 10);
+        if (!Number.isNaN(parsedRetry)) {
+          errObj.retry_after = parsedRetry;
+        }
+      }
+      throw errObj;
+    }
+
+    return data;
+  },
+
+  async requestPasswordReset(email, options = {}) {
+    return this._publicPost('/password-reset/request/', { email }, options);
+  },
+
+  async validatePasswordResetToken(uid, token, options = {}) {
+    return this._publicPost('/password-reset/validate/', { uid, token }, options);
+  },
+
+  async confirmPasswordReset({ uid, token, new_password, confirm_password }, options = {}) {
+    return this._publicPost(
+      '/password-reset/confirm/',
+      { uid, token, new_password, confirm_password },
+      options
+    );
   }
 };

@@ -2,7 +2,7 @@ import smtplib
 from unittest.mock import patch
 
 from django.core import mail
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings
 
 from accounts.email_service import (
     EmailConfigurationError,
@@ -728,3 +728,619 @@ class PublicSellerProfileTests(TestCase):
         revoked_profile = self.client.get(f'/api/accounts/sellers/{self.seller.id}/').json()
         self.assertFalse(revoked_profile['is_student_verified'])
         self.assertIsNone(revoked_profile['university'])
+
+
+class PasswordRecoveryTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+        from rest_framework.test import APIClient
+        from accounts.models import University, UniversityEmailDomain
+
+        self.User = get_user_model()
+        self.client = APIClient()
+
+        self.cu, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={
+                'name': 'Chandigarh University',
+                'city': 'Mohali',
+                'state': 'Punjab',
+                'is_active': True,
+            },
+        )
+        UniversityEmailDomain.objects.get_or_create(
+            university=self.cu,
+            domain='cuchd.in',
+            defaults={'is_active': True},
+        )
+
+        self.user_verified = self.User.objects.create_user(
+            email='recover.verified@gmail.com',
+            username='recover_verified',
+            password='OldPassword123!',
+            mobile_number='9844400001',
+            firebase_uid='recover-dual-google-uid',
+        )
+        self.user_verified.university = self.cu
+        self.user_verified.university_email = 'recover.uni@cuchd.in'
+        self.user_verified.is_student_verified = True
+        self.user_verified.student_verified_at = timezone.now()
+        self.user_verified.save()
+
+        self.user_unverified = self.User.objects.create_user(
+            email='recover.unverified@gmail.com',
+            username='recover_unverified',
+            password='OldPassword123!',
+            mobile_number='9844400002',
+        )
+
+        self.user_google_only = self.User.objects.create_user(
+            email='google.only@gmail.com',
+            username='google_only_user',
+            mobile_number=None,
+        )
+        self.user_google_only.firebase_uid = 'google-only-uid-99'
+        self.user_google_only.set_unusable_password()
+        self.user_google_only.save()
+
+        self.user_inactive = self.User.objects.create_user(
+            email='suspended.recover@gmail.com',
+            username='suspended_recover',
+            password='OldPassword123!',
+            mobile_number='9844400003',
+            is_active=False,
+        )
+
+        self.user_staff = self.User.objects.create_user(
+            email='staff.admin@gmail.com',
+            username='staff_recover',
+            password='OldPassword123!',
+            mobile_number='9844400004',
+            is_staff=True,
+        )
+
+    @staticmethod
+    def _extract_uid_and_token_from_email(email_body):
+        import re
+        match = re.search(r'/reset-password#uid=([^&\s]+)&token=([^\s"<]+)', email_body)
+        return (match.group(1), match.group(2)) if match else (None, None)
+
+    @override_settings(FRONTEND_URL='http://localhost:5173', DEBUG=True)
+    def test_request_enumeration_protection_eligibility_origin_and_google_hardening(self):
+        from accounts.models import PasswordResetRequestLog
+
+        mail.outbox.clear()
+
+        # 1. Eligible verified user with Host header spoofing attempt -> uses FRONTEND_URL, not evil.com
+        res = self.client.post(
+            '/api/accounts/password-reset/request/',
+            {'email': '  ReCoVeR.VeRiFiEd@Gmail.com '},
+            format='json',
+            HTTP_HOST='evil-attacker.com',
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('no-store', res['Cache-Control'])
+        self.assertEqual(len(mail.outbox), 1)
+        sent = mail.outbox[0]
+        self.assertEqual(sent.to, ['recover.verified@gmail.com'])
+        self.assertEqual(sent.subject, 'Reset your Sasta OLX password')
+        self.assertIn('http://localhost:5173/reset-password#uid=', sent.body)
+        self.assertNotIn('evil-attacker.com', sent.body)
+        self.assertNotIn('OldPassword123!', sent.body)
+        self.assertNotIn('token', res.json())
+        # Attempt log stores HMAC digest, never plaintext email
+        log_entry = PasswordResetRequestLog.objects.first()
+        self.assertNotEqual(log_entry.email_hmac, 'recover.verified@gmail.com')
+        self.assertEqual(len(log_entry.email_hmac), 64)
+
+        # 2. Eligible unverified student ALSO receives reset email
+        mail.outbox.clear()
+        res_unver = self.client.post(
+            '/api/accounts/password-reset/request/',
+            {'email': 'recover.unverified@gmail.com'},
+            format='json',
+            REMOTE_ADDR='10.0.0.2',
+        )
+        self.assertEqual(res_unver.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+
+        # 3. Nonexistent, Google-only, inactive, and staff accounts return IDENTICAL 200 response with ZERO emails
+        mail.outbox.clear()
+        for idx, addr in enumerate([
+            'nobody@gmail.com',
+            'google.only@gmail.com',
+            'suspended.recover@gmail.com',
+            'staff.admin@gmail.com',
+        ]):
+            r = self.client.post(
+                '/api/accounts/password-reset/request/',
+                {'email': addr},
+                format='json',
+                REMOTE_ADDR=f'10.0.1.{idx + 10}',
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json(), res.json())
+        self.assertEqual(len(mail.outbox), 0)
+
+        # 4. Malformed email and oversized body return 400
+        self.assertEqual(
+            self.client.post('/api/accounts/password-reset/request/', {'email': 'not-an-email'}, format='json').status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post(
+                '/api/accounts/password-reset/request/',
+                {'email': 'a@b.com', 'junk': 'x' * 9000},
+                format='json',
+            ).status_code,
+            400,
+        )
+
+        # 5. GoogleLoginView security checks: unverified email cannot link existing account; inactive cannot login
+        with patch('accounts.views.verify_firebase_token') as mock_vf:
+            mock_vf.return_value = {
+                'uid': 'attacker-uid-123',
+                'email': 'recover.unverified@gmail.com',
+                'email_verified': False,
+                'firebase': {'sign_in_provider': 'google.com'},
+            }
+            bad_google = self.client.post('/api/accounts/google/', {'id_token': 'tok'}, format='json')
+            self.assertEqual(bad_google.status_code, 401)
+            self.user_unverified.refresh_from_db()
+            self.assertIsNone(self.user_unverified.firebase_uid)
+
+            mock_vf.return_value = {
+                'uid': 'suspended-google-uid',
+                'email': 'suspended.recover@gmail.com',
+                'email_verified': True,
+                'firebase': {'sign_in_provider': 'google.com'},
+            }
+            inactive_google = self.client.post('/api/accounts/google/', {'id_token': 'tok2'}, format='json')
+            self.assertEqual(inactive_google.status_code, 401)
+
+    @override_settings(
+        FRONTEND_URL='https://app.sastaolx.in',
+        DEBUG=False,
+        PASSWORD_RESET_EMAIL_COOLDOWN_SECONDS=60,
+        PASSWORD_RESET_MAX_EMAILS_PER_HOUR=2,
+        PASSWORD_RESET_MAX_EMAILS_PER_DAY=3,
+        PASSWORD_RESET_MAX_IP_PER_HOUR=5,
+        SHARED_SMTP_DAILY_BUDGET=4,
+        STUDENT_OTP_MAX_GLOBAL_24H=2,
+    )
+    def test_rate_limits_shared_smtp_budget_and_smtp_failure_safety(self):
+        from django.utils import timezone
+        from datetime import timedelta
+        from accounts.models import PasswordResetRequestLog
+
+        # Same address hits 60s cooldown identically for existent & nonexistent addresses
+        r1 = self.client.post(
+            '/api/accounts/password-reset/request/',
+            {'email': 'nobody.limit@gmail.com'},
+            format='json',
+            REMOTE_ADDR='10.1.0.1',
+        )
+        self.assertEqual(r1.status_code, 200)
+        r2 = self.client.post(
+            '/api/accounts/password-reset/request/',
+            {'email': 'nobody.limit@gmail.com'},
+            format='json',
+            REMOTE_ADDR='10.1.0.1',
+        )
+        self.assertEqual(r2.status_code, 429)
+
+        # Shared SMTP budget reserves 2 slots for OTP (`SHARED_SMTP_DAILY_BUDGET=4 - STUDENT_OTP_MAX_GLOBAL_24H=2 = 2` recovery emails max)
+        mail.outbox.clear()
+        for idx, em in enumerate(['recover.verified@gmail.com', 'recover.unverified@gmail.com']):
+            res = self.client.post(
+                '/api/accounts/password-reset/request/',
+                {'email': em},
+                format='json',
+                REMOTE_ADDR=f'10.2.0.{idx + 1}',
+            )
+            self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(mail.outbox), 2)
+
+        # 3rd recovery email cannot consume OTP's 2 reserved daily slots -> not sent, while OTP STILL succeeds!
+        mail.outbox.clear()
+        extra_user = self.User.objects.create_user(
+            email='recover.third@gmail.com',
+            username='recover_third',
+            password='OldPassword123!',
+            mobile_number='9844400099',
+        )
+        res_capped = self.client.post(
+            '/api/accounts/password-reset/request/',
+            {'email': extra_user.email},
+            format='json',
+            REMOTE_ADDR='10.2.0.3',
+        )
+        self.assertEqual(res_capped.status_code, 200)
+        self.assertEqual(len(mail.outbox), 0)
+
+        self.client.force_authenticate(user=extra_user)
+        otp_res = self.client.post(
+            '/api/accounts/student/send-otp/',
+            {'university_id': self.cu.id, 'university_email': 'reserved.otp@cuchd.in'},
+            format='json',
+        )
+        self.assertEqual(otp_res.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.client.force_authenticate(user=None)
+
+        # SMTP error during dispatch does not leak internal error or credentials
+        PasswordResetRequestLog.objects.all().update(created_at=timezone.now() - timedelta(days=2))
+        with patch('accounts.email_service.EmailMultiAlternatives.send', side_effect=smtplib.SMTPAuthenticationError(535, b'secret-cred-fail')):
+            res_smtp_err = self.client.post(
+                '/api/accounts/password-reset/request/',
+                {'email': 'recover.verified@gmail.com'},
+                format='json',
+                REMOTE_ADDR='10.2.0.4',
+            )
+        self.assertEqual(res_smtp_err.status_code, 200)
+        self.assertNotIn('535', str(res_smtp_err.json()))
+        self.assertNotIn('secret-cred-fail', str(res_smtp_err.json()))
+
+    @override_settings(FRONTEND_URL='http://localhost:5173', DEBUG=True, PASSWORD_RESET_TIMEOUT=900)
+    def test_validate_confirm_single_use_session_revocation_and_log_cleanup(self):
+        from django.contrib.auth.tokens import default_token_generator
+        from django.utils import timezone
+        from django.utils.encoding import force_bytes
+        from django.utils.http import urlsafe_base64_encode
+        from datetime import timedelta
+        from accounts.models import PasswordResetRequestLog
+        from accounts.views import get_tokens_for_user
+        import io
+
+        # Obtain active JWT access + refresh cookie BEFORE reset for verified user & unrelated user_unverified
+        login_res = self.client.post(
+            '/api/accounts/login/',
+            {'identifier': 'recover.verified@gmail.com', 'password': 'OldPassword123!'},
+            format='json',
+        )
+        self.assertEqual(login_res.status_code, 200)
+        old_access = login_res.json()['access']
+        old_refresh_cookie = login_res.cookies['refresh_token'].value
+
+        other_tokens = get_tokens_for_user(self.user_unverified)
+
+        # Request reset email and extract uid & token
+        mail.outbox.clear()
+        req_res = self.client.post(
+            '/api/accounts/password-reset/request/',
+            {'email': 'recover.verified@gmail.com'},
+            format='json',
+            REMOTE_ADDR='10.3.0.1',
+        )
+        self.assertEqual(req_res.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        uid, token = self._extract_uid_and_token_from_email(mail.outbox[0].body)
+        self.assertTrue(uid and token)
+
+        # Validating link works repeatedly without consuming token or changing password
+        val1 = self.client.post('/api/accounts/password-reset/validate/', {'uid': uid, 'token': token}, format='json')
+        val2 = self.client.post('/api/accounts/password-reset/validate/', {'uid': uid, 'token': token}, format='json')
+        self.assertEqual(val1.status_code, 200)
+        self.assertEqual(val2.status_code, 200)
+
+        # Invalid/cross-user/malformed/expired tokens rejected without account details
+        other_uid = urlsafe_base64_encode(force_bytes(self.user_unverified.pk))
+        self.assertEqual(
+            self.client.post('/api/accounts/password-reset/validate/', {'uid': other_uid, 'token': token}, format='json').status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post('/api/accounts/password-reset/validate/', {'uid': 'bad-uid!', 'token': token}, format='json').status_code,
+            400,
+        )
+        with override_settings(PASSWORD_RESET_TIMEOUT=-1):
+            exp_res = self.client.post('/api/accounts/password-reset/validate/', {'uid': uid, 'token': token}, format='json')
+            self.assertEqual(exp_res.status_code, 400)
+
+        # Weak, mismatched, and reused-current password rejected; failed attempts don't invalidate token
+        self.assertEqual(
+            self.client.post('/api/accounts/password-reset/confirm/', {
+                'uid': uid,
+                'token': token,
+                'new_password': 'StrongNewPassword99!',
+                'confirm_password': 'DifferentPassword99!',
+            }, format='json').status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post('/api/accounts/password-reset/confirm/', {
+                'uid': uid,
+                'token': token,
+                'new_password': 'password',
+                'confirm_password': 'password',
+            }, format='json').status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post('/api/accounts/password-reset/confirm/', {
+                'uid': uid,
+                'token': token,
+                'new_password': 'OldPassword123!',
+                'confirm_password': 'OldPassword123!',
+            }, format='json').status_code,
+            400,
+        )
+
+        # Valid confirmation updates password, increments auth_version, preserves profile/verification/Google UID
+        mail.outbox.clear()
+        with self.captureOnCommitCallbacks(execute=True):
+            conf_res = self.client.post('/api/accounts/password-reset/confirm/', {
+                'uid': uid,
+                'token': token,
+                'new_password': 'NewStrongPassword#2026',
+                'confirm_password': 'NewStrongPassword#2026',
+            }, format='json')
+        self.assertEqual(conf_res.status_code, 200)
+        self.assertNotIn('access', conf_res.json())
+
+        # Confirmation email sent without password/token leaks
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].subject, 'Your Sasta OLX password has been changed')
+        self.assertNotIn('NewStrongPassword#2026', mail.outbox[0].body)
+        self.assertNotIn(token, mail.outbox[0].body)
+
+        self.user_verified.refresh_from_db()
+        self.assertEqual(self.user_verified.auth_version, 2)
+        self.assertTrue(self.user_verified.is_student_verified)
+        self.assertEqual(self.user_verified.university_id, self.cu.id)
+        self.assertEqual(self.user_verified.mobile_number, '9844400001')
+        self.assertEqual(self.user_verified.firebase_uid, 'recover-dual-google-uid')
+
+        # Used token cannot be reused
+        self.assertEqual(
+            self.client.post('/api/accounts/password-reset/validate/', {'uid': uid, 'token': token}, format='json').status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post('/api/accounts/password-reset/confirm/', {
+                'uid': uid,
+                'token': token,
+                'new_password': 'AnotherPassword#2026',
+                'confirm_password': 'AnotherPassword#2026',
+            }, format='json').status_code,
+            400,
+        )
+
+        # Old password rejected, new password succeeds, dual Google login STILL works
+        self.assertEqual(
+            self.client.post('/api/accounts/login/', {
+                'identifier': 'recover.verified@gmail.com',
+                'password': 'OldPassword123!',
+            }, format='json').status_code,
+            401,
+        )
+        new_login = self.client.post('/api/accounts/login/', {
+            'identifier': 'recover.verified@gmail.com',
+            'password': 'NewStrongPassword#2026',
+        }, format='json')
+        self.assertEqual(new_login.status_code, 200)
+
+        # Previously issued access token and refresh cookie are REJECTED
+        self.assertEqual(
+            self.client.get('/api/accounts/me/', HTTP_AUTHORIZATION=f'Bearer {old_access}').status_code,
+            401,
+        )
+        self.assertEqual(
+            self.client.get('/api/notifications/', HTTP_AUTHORIZATION=f'Bearer {old_access}').status_code,
+            401,
+        )
+        self.client.cookies['refresh_token'] = old_refresh_cookie
+        refresh_denied = self.client.post('/api/accounts/token/refresh/')
+        self.assertEqual(refresh_denied.status_code, 401)
+        self.client.cookies.clear()
+
+        # Other user's session remains completely intact
+        self.assertEqual(
+            self.client.get('/api/accounts/me/', HTTP_AUTHORIZATION=f"Bearer {other_tokens['access']}").status_code,
+            200,
+        )
+
+        # Log cleanup dry-run and real deletion
+        old_log = PasswordResetRequestLog.objects.first()
+        PasswordResetRequestLog.objects.filter(pk=old_log.pk).update(created_at=timezone.now() - timedelta(days=45))
+        from django.core.management import call_command
+        dry_out = io.StringIO()
+        call_command('cleanup_password_reset_logs', '--days', '30', '--dry-run', stdout=dry_out)
+        self.assertIn('1 log entry', dry_out.getvalue())
+        self.assertTrue(PasswordResetRequestLog.objects.filter(pk=old_log.pk).exists())
+        call_command('cleanup_password_reset_logs', '--days', '30', stdout=io.StringIO())
+        self.assertFalse(PasswordResetRequestLog.objects.filter(pk=old_log.pk).exists())
+
+        # Confirmation email failure does not reverse password change
+        token2 = default_token_generator.make_token(self.user_verified)
+        with patch('accounts.password_reset_service.send_email', side_effect=RuntimeError('SMTP down')):
+            with self.captureOnCommitCallbacks(execute=True):
+                res_ok = self.client.post('/api/accounts/password-reset/confirm/', {
+                    'uid': uid,
+                    'token': token2,
+                    'new_password': 'ThirdStrongPassword#2026',
+                    'confirm_password': 'ThirdStrongPassword#2026',
+                }, format='json')
+        self.assertEqual(res_ok.status_code, 200)
+        self.user_verified.refresh_from_db()
+        self.assertTrue(self.user_verified.check_password('ThirdStrongPassword#2026'))
+
+
+class PasswordRecoverySessionInvalidationTests(TransactionTestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+        from accounts.models import University
+        from listings.models import Listing
+        from chat.models import Conversation
+
+        self.User = get_user_model()
+        self.cu, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={'name': 'Chandigarh University', 'city': 'Mohali', 'state': 'Punjab', 'is_active': True},
+        )
+        self.user = self.User.objects.create_user(
+            email='pwconc1@gmail.com',
+            username='pw_conc_1',
+            password='OldPassword123!',
+            mobile_number='9855500001',
+        )
+        self.user.university = self.cu
+        self.user.university_email = 'pwconc1@cuchd.in'
+        self.user.is_student_verified = True
+        self.user.student_verified_at = timezone.now()
+        self.user.save()
+
+        self.peer = self.User.objects.create_user(
+            email='pwconc2@gmail.com',
+            username='pw_conc_2',
+            password='OldPassword123!',
+            mobile_number='9855500002',
+        )
+        self.peer.university = self.cu
+        self.peer.university_email = 'pwconc2@cuchd.in'
+        self.peer.is_student_verified = True
+        self.peer.student_verified_at = timezone.now()
+        self.peer.save()
+
+        self.listing = Listing.objects.create(
+            seller=self.peer,
+            title='Drafting Kit',
+            description='Desc',
+            category='Miscellaneous',
+            listing_type=Listing.ListingType.SELL,
+            price='300.00',
+        )
+        self.conv = Conversation.objects.create(
+            buyer=self.user,
+            seller=self.peer,
+            listing=self.listing,
+            listing_title=self.listing.title,
+        )
+
+    def test_concurrent_confirm_and_refresh_race_protection(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from django.contrib.auth.tokens import default_token_generator
+        from django.db import connections
+        from django.utils.encoding import force_bytes
+        from django.utils.http import urlsafe_base64_encode
+        from rest_framework.test import APIClient
+        from accounts.password_reset_service import PasswordRecoveryError, confirm_password_reset
+        from accounts.views import get_tokens_for_user
+
+        uid = urlsafe_base64_encode(force_bytes(self.user.pk))
+        token = default_token_generator.make_token(self.user)
+
+        def submit_confirm(_i):
+            connections.close_all()
+            try:
+                confirm_password_reset(
+                    raw_uid=uid,
+                    raw_token=token,
+                    new_password='ConcurrentPassword#2026',
+                    confirm_password='ConcurrentPassword#2026',
+                )
+                return 'ok'
+            except PasswordRecoveryError:
+                return 'rejected'
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            outcomes = list(pool.map(submit_confirm, range(4)))
+
+        self.assertEqual(outcomes.count('ok'), 1)
+        self.assertEqual(outcomes.count('rejected'), 3)
+
+        # Concurrent refresh vs password reset: rotated tokens cannot outlive incremented auth_version
+        self.user.refresh_from_db()
+        tokens = get_tokens_for_user(self.user)
+        uid2 = urlsafe_base64_encode(force_bytes(self.user.pk))
+        token2 = default_token_generator.make_token(self.user)
+
+        def do_refresh():
+            connections.close_all()
+            c = APIClient()
+            c.cookies['refresh_token'] = tokens['refresh']
+            r = c.post('/api/accounts/token/refresh/')
+            connections.close_all()
+            return r
+
+        def do_reset():
+            connections.close_all()
+            confirm_password_reset(
+                raw_uid=uid2,
+                raw_token=token2,
+                new_password='FinalConcurrentPassword#2026',
+                confirm_password='FinalConcurrentPassword#2026',
+            )
+            connections.close_all()
+            return 'reset_done'
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_ref = pool.submit(do_refresh)
+            f_res = pool.submit(do_reset)
+            ref_res = f_ref.result()
+            self.assertEqual(f_res.result(), 'reset_done')
+
+        # Even if refresh happened microseconds BEFORE reset, its resulting access token MUST now fail (401)!
+        if ref_res.status_code == 200:
+            check_client = APIClient()
+            self.assertEqual(
+                check_client.get('/api/accounts/me/', HTTP_AUTHORIZATION=f"Bearer {ref_res.json()['access']}").status_code,
+                401,
+            )
+
+    async def test_websocket_ticket_and_active_socket_invalidation_on_password_reset(self):
+        from asgiref.sync import sync_to_async
+        from channels.testing import WebsocketCommunicator
+        from django.contrib.auth.tokens import default_token_generator
+        from django.utils.encoding import force_bytes
+        from django.utils.http import urlsafe_base64_encode
+        from rest_framework.test import APIClient
+        from accounts.password_reset_service import confirm_password_reset
+        from config.asgi import application
+
+        def get_ticket(u):
+            c = APIClient()
+            c.force_authenticate(user=u)
+            return c.post('/api/chat/ws-ticket/').json()['ticket']
+
+        # Mint two tickets BEFORE reset: one used before reset (socket stays open), one unused after reset
+        live_ticket = await sync_to_async(get_ticket)(self.user)
+        unused_ticket = await sync_to_async(get_ticket)(self.user)
+        peer_ticket = await sync_to_async(get_ticket)(self.peer)
+
+        comm_user = WebsocketCommunicator(application, f'/ws/chat/{self.conv.id}/?ticket={live_ticket}')
+        comm_peer = WebsocketCommunicator(application, f'/ws/chat/{self.conv.id}/?ticket={peer_ticket}')
+        ok1, _ = await comm_user.connect()
+        ok2, _ = await comm_peer.connect()
+        self.assertTrue(ok1 and ok2)
+
+        # Perform password reset -> increments auth_version
+        uid = urlsafe_base64_encode(force_bytes(self.user.pk))
+        token = await sync_to_async(default_token_generator.make_token)(self.user)
+        await sync_to_async(confirm_password_reset)(
+            raw_uid=uid,
+            raw_token=token,
+            new_password='WsRevokePassword#2026',
+            confirm_password='WsRevokePassword#2026',
+        )
+
+        # 1. Previously issued unused WS ticket rejected on connect (4001)
+        comm_stale_ticket = WebsocketCommunicator(application, f'/ws/chat/{self.conv.id}/?ticket={unused_ticket}')
+        ok_stale, close_stale = await comm_stale_ticket.connect()
+        self.assertFalse(ok_stale)
+        self.assertEqual(close_stale, 4001)
+
+        # 2. Peer broadcasts private message -> already-connected revoked socket closes (4001) WITHOUT receiving it!
+        await comm_peer.send_json_to({'content': 'Private message after user password reset'})
+        peer_echo = await comm_peer.receive_json_from()
+        self.assertEqual(peer_echo['type'], 'chat_message')
+
+        revoked_output = await comm_user.receive_output()
+        self.assertEqual(revoked_output['type'], 'websocket.close')
+        self.assertEqual(revoked_output['code'], 4001)
+
+        await comm_peer.disconnect()

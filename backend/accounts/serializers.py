@@ -1,4 +1,8 @@
 from rest_framework import serializers
+from rest_framework_simplejwt.exceptions import InvalidToken
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.settings import api_settings
+from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
@@ -215,3 +219,52 @@ class SendOTPSerializer(serializers.Serializer):
 class VerifyOTPSerializer(serializers.Serializer):
     university_email = serializers.CharField(max_length=254, trim_whitespace=True)
     otp = serializers.CharField(max_length=16, trim_whitespace=True)
+
+
+class VersionedTokenRefreshSerializer(TokenRefreshSerializer):
+    """
+    Validates refresh tokens against the user's locked database `auth_version`
+    to reject invalidated sessions and prevent concurrent refresh races during reset.
+    """
+
+    def validate(self, attrs):
+        refresh = self.token_class(attrs['refresh'])
+        user_id = refresh.get(api_settings.USER_ID_CLAIM)
+        token_version = refresh.get('auth_version')
+        effective_version = 1 if token_version is None else token_version
+
+        with transaction.atomic():
+            user = User.objects.select_for_update().filter(pk=user_id, is_active=True).first()
+            if not user or effective_version != user.auth_version:
+                raise InvalidToken('Session has been invalidated. Please log in again.')
+
+            data = super().validate(attrs)
+            if 'refresh' in data:
+                rotated = RefreshToken(data['refresh'])
+                rotated['auth_version'] = user.auth_version
+                access = rotated.access_token
+                access['auth_version'] = user.auth_version
+                data['refresh'] = str(rotated)
+                data['access'] = str(access)
+            elif 'access' in data:
+                new_access = refresh.access_token
+                new_access['auth_version'] = user.auth_version
+                data['access'] = str(new_access)
+
+        return data
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254, trim_whitespace=True)
+
+
+class PasswordResetValidateSerializer(serializers.Serializer):
+    uid = serializers.CharField(max_length=128, trim_whitespace=True)
+    token = serializers.CharField(max_length=256, trim_whitespace=True)
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    uid = serializers.CharField(max_length=128, trim_whitespace=True)
+    token = serializers.CharField(max_length=256, trim_whitespace=True)
+    new_password = serializers.CharField(max_length=256, trim_whitespace=False, write_only=True)
+    confirm_password = serializers.CharField(max_length=256, trim_whitespace=False, write_only=True)

@@ -114,6 +114,7 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
+    auth_version = models.PositiveIntegerField(default=1)
     date_joined = models.DateTimeField(default=timezone.now)
     last_login = models.DateTimeField(null=True, blank=True)
 
@@ -277,3 +278,33 @@ class VerificationAttemptLog(models.Model):
             models.Index(fields=['user', '-created_at']),
             models.Index(fields=['ip_address', '-created_at']),
         ]
+
+
+class PasswordResetRequestLog(models.Model):
+    """
+    Persistent rate-limit & shared-SMTP audit log for password recovery endpoints.
+    Stores only keyed HMAC-SHA256 digests for email addresses (never plaintext email addresses
+    or raw password reset tokens).
+    """
+    class Action(models.TextChoices):
+        REQUEST = 'REQUEST', 'Reset Email Request'
+        CONFIRM_EMAIL = 'CONFIRM_EMAIL', 'Password Changed Email'
+        VALIDATE = 'VALIDATE', 'Token Validation / Confirm Attempt'
+
+    email_hmac = models.CharField(max_length=64, blank=True, default='')
+    request_ip = models.GenericIPAddressField(null=True, blank=True)
+    action = models.CharField(max_length=20, choices=Action.choices)
+    email_dispatched = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['email_hmac', '-created_at'], name='pwreset_email_created_idx'),
+            models.Index(fields=['request_ip', '-created_at'], name='pwreset_ip_created_idx'),
+            models.Index(fields=['action', '-created_at'], name='pwreset_action_created_idx'),
+            models.Index(fields=['created_at'], name='pwreset_created_idx'),
+        ]
+
+    def __str__(self):
+        return f"PasswordResetLog #{self.id} ({self.action})"

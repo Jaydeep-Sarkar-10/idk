@@ -9,9 +9,13 @@ User = get_user_model()
 
 
 @database_sync_to_async
-def get_user_from_id(user_id):
+def get_user_from_id(user_id, expected_auth_version=None):
     try:
-        return User.objects.get(id=user_id, is_active=True, is_student_verified=True)
+        user = User.objects.get(id=user_id, is_active=True, is_student_verified=True)
+        effective_version = 1 if expected_auth_version is None else expected_auth_version
+        if user.auth_version != effective_version:
+            return AnonymousUser()
+        return user
     except User.DoesNotExist:
         return AnonymousUser()
 
@@ -37,18 +41,28 @@ class TicketAuthMiddleware:
                     # Validates signature and maximum age (60 seconds)
                     payload = signer.unsign_object(raw_ticket, max_age=60)
                     user_id = payload.get('user_id')
+                    payload_auth_version = payload.get('auth_version')
                     nonce = payload.get('nonce')
 
                     if user_id and nonce:
                         cache_key = f"ws_ticket_{nonce}"
-                        # Atomic check and consume
-                        cached_uid = cache.get(cache_key)
-                        if cached_uid is not None and cached_uid == user_id:
-                            # Delete nonce to prevent replay/reuse
-                            cache.delete(cache_key)
-                            scope['user'] = await get_user_from_id(user_id)
+                        cached_val = cache.get(cache_key)
+                        if isinstance(cached_val, dict):
+                            cached_uid = cached_val.get('user_id')
+                            cached_version = cached_val.get('auth_version')
                         else:
-                            # Nonce invalid, expired, or already used
+                            cached_uid = cached_val
+                            cached_version = payload_auth_version
+
+                        if cached_uid is not None and cached_uid == user_id:
+                            # Delete nonce immediately to prevent replay/reuse
+                            cache.delete(cache_key)
+                            expected_version = payload_auth_version if payload_auth_version is not None else cached_version
+                            user = await get_user_from_id(user_id, expected_auth_version=expected_version)
+                            scope['user'] = user
+                            if getattr(user, 'is_authenticated', False):
+                                scope['auth_version'] = user.auth_version
+                        else:
                             scope['user'] = AnonymousUser()
                     else:
                         scope['user'] = AnonymousUser()

@@ -162,6 +162,31 @@
   text-decoration: underline;
 }
 
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.auth-forgot-link {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: #3E5A3F;
+  text-decoration: none;
+}
+
+.auth-forgot-link:hover {
+  color: #1F2A1F;
+  text-decoration: underline;
+}
+
+.auth-forgot-link:focus-visible {
+  outline: 2px solid #B08D57;
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
 /* Profile Page */
 .profile-page {
   max-width: 820px;

@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from rest_framework import status, generics, permissions
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -14,6 +14,9 @@ from django.utils import timezone
 from listings.models import Listing
 from .models import StudentVerificationChallenge, University
 from .serializers import (
+    PasswordResetConfirmSerializer,
+    PasswordResetRequestSerializer,
+    PasswordResetValidateSerializer,
     PublicSellerSerializer,
     SendOTPSerializer,
     SignupSerializer,
@@ -21,7 +24,15 @@ from .serializers import (
     UniversitySummarySerializer,
     UserSerializer,
     VerifyOTPSerializer,
+    VersionedTokenRefreshSerializer,
     is_seller_publicly_verified,
+)
+from .password_reset_service import (
+    PasswordRecoveryError,
+    PasswordRecoveryRateLimitError,
+    confirm_password_reset,
+    request_password_reset,
+    validate_password_reset_token,
 )
 from .verification_service import (
     OTPRateLimitError,
@@ -35,6 +46,7 @@ User = get_user_model()
 
 def get_tokens_for_user(user):
     refresh = RefreshToken.for_user(user)
+    refresh['auth_version'] = user.auth_version
     return {
         'access': str(refresh.access_token),
         'refresh': str(refresh),
@@ -122,13 +134,14 @@ class MeView(generics.RetrieveUpdateAPIView):
 
 
 class CustomTokenRefreshView(TokenRefreshView):
+    serializer_class = VersionedTokenRefreshSerializer
+
     def post(self, request, *args, **kwargs):
         refresh_token = request.COOKIES.get('refresh_token')
-        
+
         if not refresh_token:
             return Response({"error": "Refresh token not found."}, status=status.HTTP_401_UNAUTHORIZED)
 
-        # Mutate the request data to include the refresh token since the SimpleJWT view expects it there
         data = request.data.copy()
         data['refresh'] = refresh_token
         request._full_data = data
@@ -136,15 +149,15 @@ class CustomTokenRefreshView(TokenRefreshView):
         try:
             response = super().post(request, *args, **kwargs)
             if response.status_code == 200:
-                # Issue new refresh token if ROTATE_REFRESH_TOKENS is True
                 new_refresh = response.data.get('refresh')
                 if new_refresh:
                     set_jwt_cookies(response, new_refresh)
-                    # We don't want to return the refresh token in the JSON body
                     del response.data['refresh']
             return response
-        except TokenError as e:
-            raise InvalidToken(e.args[0])
+        except (TokenError, InvalidToken) as e:
+            response = Response({"detail": str(e), "code": "token_not_valid"}, status=status.HTTP_401_UNAUTHORIZED)
+            response.delete_cookie('refresh_token')
+            return response
 
 from .firebase_admin import verify_firebase_token
 
@@ -168,34 +181,47 @@ class GoogleLoginView(APIView):
         firebase_uid = decoded_token.get('uid')
         email = decoded_token.get('email')
         name = decoded_token.get('name', '')
-        
+        provider = (decoded_token.get('firebase') or {}).get('sign_in_provider')
+
+        if provider and provider != 'google.com':
+            return Response({'error': 'Only Google sign-in provider tokens are accepted.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+        if 'email_verified' in decoded_token and decoded_token.get('email_verified') is not True:
+            return Response({'error': 'Google account email must be verified.'}, status=status.HTTP_401_UNAUTHORIZED)
+
         if not firebase_uid or not email:
             return Response({'error': 'Token does not contain required user information.'}, status=status.HTTP_401_UNAUTHORIZED)
-            
+
+        email = str(email).strip().lower()
+
         # 1. Try finding by firebase_uid
         user = User.objects.select_related('university').filter(firebase_uid=firebase_uid).first()
-        
-        # 2. Try finding by email
+
+        # 2. Try finding by email (require explicitly verified email when linking an existing local account)
         if not user:
-            user = User.objects.select_related('university').filter(email__iexact=email).first()
-            if user:
-                # Link existing user
-                user.firebase_uid = firebase_uid
-                user.save()
-        
+            existing_user = User.objects.select_related('university').filter(email__iexact=email).first()
+            if existing_user:
+                if decoded_token.get('email_verified') is not True:
+                    return Response(
+                        {'error': 'Verified Google email is required to sign in to this account.'},
+                        status=status.HTTP_401_UNAUTHORIZED,
+                    )
+                existing_user.firebase_uid = firebase_uid
+                existing_user.save(update_fields=['firebase_uid'])
+                user = existing_user
+
         # 3. Create new user if still not found
         if not user:
-            # Generate a base username from name or email
             base_username = name.replace(' ', '').lower()
             if not base_username:
                 base_username = email.split('@')[0]
-                
+
             username = base_username
             counter = 1
             while User.objects.filter(username=username).exists():
                 username = f"{base_username}{counter}"
                 counter += 1
-                
+
             user = User.objects.create_user(
                 email=email,
                 username=username,
@@ -204,8 +230,12 @@ class GoogleLoginView(APIView):
             user.firebase_uid = firebase_uid
             user.set_unusable_password()
             user.save()
-            
-        # 4. Generate JWT tokens and response
+            user = User.objects.select_related('university').get(pk=user.pk)
+
+        if not user.is_active:
+            return Response({'error': 'This account is inactive.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+        # 4. Generate versioned JWT tokens and response
         tokens = get_tokens_for_user(user)
         user_data = UserSerializer(user).data
         
@@ -383,3 +413,82 @@ class PublicSellerProfileView(APIView):
 
         serializer = PublicSellerSerializer(seller, context={'listing_stats': stats})
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+def _password_recovery_error_response(exc):
+    payload = {'detail': exc.message, 'code': exc.code}
+    if exc.field_errors:
+        payload.update(exc.field_errors)
+    if exc.retry_after is not None:
+        payload['retry_after'] = exc.retry_after
+    response = Response(payload, status=exc.status_code)
+    if isinstance(exc, PasswordRecoveryRateLimitError) and exc.retry_after is not None:
+        response['Retry-After'] = str(exc.retry_after)
+    response['Cache-Control'] = 'private, no-store'
+    response['Pragma'] = 'no-cache'
+    return response
+
+
+class _NoStoreRecoveryMixin:
+    def initial(self, request, *args, **kwargs):
+        if len(getattr(request, 'body', b'') or b'') > 8192:
+            raise ValidationError({'detail': 'Request body exceeds maximum allowed size.'})
+        return super().initial(request, *args, **kwargs)
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response['Cache-Control'] = 'private, no-store'
+        response['Pragma'] = 'no-cache'
+        return response
+
+
+class PasswordResetRequestView(_NoStoreRecoveryMixin, APIView):
+    permission_classes = (permissions.AllowAny,)
+
+    def post(self, request):
+        serializer = PasswordResetRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            result = request_password_reset(
+                raw_email=serializer.validated_data['email'],
+                client_ip=get_client_ip(request),
+            )
+        except PasswordRecoveryError as exc:
+            return _password_recovery_error_response(exc)
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class PasswordResetValidateView(_NoStoreRecoveryMixin, APIView):
+    permission_classes = (permissions.AllowAny,)
+
+    def post(self, request):
+        serializer = PasswordResetValidateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            result = validate_password_reset_token(
+                raw_uid=serializer.validated_data['uid'],
+                raw_token=serializer.validated_data['token'],
+                client_ip=get_client_ip(request),
+            )
+        except PasswordRecoveryError as exc:
+            return _password_recovery_error_response(exc)
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class PasswordResetConfirmView(_NoStoreRecoveryMixin, APIView):
+    permission_classes = (permissions.AllowAny,)
+
+    def post(self, request):
+        serializer = PasswordResetConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            result = confirm_password_reset(
+                raw_uid=serializer.validated_data['uid'],
+                raw_token=serializer.validated_data['token'],
+                new_password=serializer.validated_data['new_password'],
+                confirm_password=serializer.validated_data['confirm_password'],
+                client_ip=get_client_ip(request),
+            )
+        except PasswordRecoveryError as exc:
+            return _password_recovery_error_response(exc)
+        return Response(result, status=status.HTTP_200_OK)

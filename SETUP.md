@@ -1131,16 +1131,56 @@ Sasta OLX includes a dedicated, persistent PostgreSQL-backed **In-App Notificati
 
 ---
 
+# 33. Secure Forgot Password & Session Security
+
+Sasta OLX provides email-based self-service password recovery at `/forgot-password` and `/reset-password`, reusing the configured Gmail SMTP mailer and hardening JWT/WebSocket session revocation across active accounts.
+
+### 33.1 Password Recovery Flow & API Endpoints
+
+* **`POST /api/accounts/password-reset/request/`** (`AllowAny`, `no-store`): Accepts `{"email": "..."}` (normalized case-insensitively), validates syntax, rejects oversized bodies (`> 8192` bytes), enforces rate limits uniformly across existing and nonexistent addresses, and always returns the same generic success message without disclosing account existence, suspension status, or Google-only status.
+* **`POST /api/accounts/password-reset/validate/`** (`AllowAny`, `no-store`): Read-only token validation for `{"uid": "...", "token": "..."}` — does not modify state or consume valid tokens (safe against email link scanners).
+* **`POST /api/accounts/password-reset/confirm/`** (`AllowAny`, `no-store`): Atomically validates matching passwords, Django password validators (`AUTH_PASSWORD_VALIDATORS`), non-reuse of existing password, and single-use token validity under `User.select_for_update()`. Updates password, increments `User.auth_version`, and sends a post-commit security confirmation email (`"Your Sasta OLX password has been changed"`). Never auto-logs users in.
+
+### 33.2 Token Security, Reset Link Format & Eligible Accounts
+
+* **Tokens (`default_token_generator`)**: Cryptographically bound to user PK, password hash, `last_login`, email, timestamp, and `SECRET_KEY` with `PASSWORD_RESET_TIMEOUT=900` (15 minutes). Any successful reset changes the password hash and invalidates ALL prior reset links immediately.
+* **Reset URL Format**: Built strictly from validated `settings.FRONTEND_URL` (HTTPS required when `DEBUG=False`, never trusting HTTP `Host` headers):
+  `<FRONTEND_URL>/reset-password#uid=<ENCODED_UID>&token=<SECURE_TOKEN>`
+  Using `#uid=...&token=...` fragments avoids HTTP path logging leaks; the frontend enforces `<meta name="referrer" content="no-referrer">`, clears URL fragments via `window.history.replaceState`, keeps credentials strictly in temporary React state, and clears stale local auth state after reset.
+* **Account Eligibility & Google Compatibility**: Eligible accounts require `is_active=True`, non-staff/non-superuser, unique email lookup, and usable local password (`has_usable_password()`). Unverified students can recover accounts without granting verification or mutating email/mobile/Google UID. Google Login additionally verifies `email_verified` before linking local accounts and rejects inactive accounts.
+
+### 33.3 Rate Limiting & Shared Gmail SMTP Quota
+
+* **Persistent Rate-Limit Log (`accounts.PasswordResetRequestLog`)**: Stores keyed HMAC-SHA256 email digests (never plaintext emails or tokens) and client IP (`TRUST_X_FORWARDED_FOR=False` by default). Limits: `60s` per-email cooldown, `3/hour` & `5/24h` per email, `10/hour` per IP on `/request/`, and `20/15min` per IP on `/validate/` + `/confirm/`.
+* **Shared SMTP Capacity (`SHARED_SMTP_DAILY_BUDGET=450`)**: Both `verification_service.issue_verification_otp` and `password_reset_service` coordinate atomically under `VerificationQuotaLock('global_otp')` (`User -> VerificationQuotaLock` lock order), reserving `STUDENT_OTP_MAX_GLOBAL_24H=350` daily capacity so recovery/confirmation emails never exhaust student verification capacity.
+* **Log Retention**: Run `python manage.py cleanup_password_reset_logs [--days 30] [--dry-run]` via scheduled cron/task in production.
+
+### 33.4 JWT, Refresh Token & WebSocket Session Invalidation
+
+* **`User.auth_version` (`accounts/migrations/0005_user_auth_version_passwordresetrequestlog.py`)**: All active users start at `auth_version=1`. Tokens issued pre-upgrade without an `auth_version` claim are treated as version `1` during transition and become immediately invalid once `auth_version` increments (`>= 2`) on password reset.
+* **`VersionedJWTAuthentication` & `VersionedTokenRefreshSerializer`**: Rejects pre-reset access tokens (`401`) across all endpoints and locks `User.select_for_update()` during `/api/accounts/token/refresh/` so concurrent refresh requests cannot resurrect a revoked session.
+* **WebSockets (`chat/views.py`, `chat/middleware.py`, `chat/consumers.py`)**: Single-use WS tickets bind `auth_version`, middleware rejects stale tickets (`4001`), and connected `ChatConsumer` sockets validate `auth_version` before both saving messages and delivering broadcasts (`4001` close).
+* *Note*: Resetting a local Sasta OLX password revokes all Sasta OLX JWT, refresh, and WebSocket sessions; it does not revoke an external Google account session. Synchronous SMTP introduces small natural response-time differences versus non-sending paths.
+
+### 33.5 Manual End-to-End Test Guide
+
+1. Open `/login`, click **Forgot password?**, submit a registered test email, and verify the generic confirmation notice without opening account existence.
+2. Open the `#uid=...&token=...` reset link in the email inbox, verify URL fragment removal, test mismatched/weak/current passwords, then submit a valid new password.
+3. Verify security confirmation email arrival, confirm old password fails while new password logs in, confirm the reset link cannot be reused, and verify pre-reset access tokens, refresh cookies, and open WebSocket chat sessions are rejected (`401` / `4001`).
+4. Confirm Google login, university verification, Wishlist, Notifications, and responsive mobile layouts remain functional.
+
+---
+
 ## Project Status
 
 The project currently uses:
 
 ```text
 Frontend:
-React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI + Paginated Marketplace & Public Seller Profiles + In-App Notification Center
+React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI + Paginated Marketplace & Public Seller Profiles + In-App Notification Center + Forgot Password & Reset Password Flows
 
 Backend:
-Django 6.1.1 + Django REST Framework (bounded Marketplace, Campus Requests & Notifications PageNumberPagination + Public Seller Profiles + Notifications App) + Django Channels + Daphne ASGI + Pillow 13.0.0
+Django 6.1.1 + Django REST Framework (VersionedJWTAuthentication + bounded Pagination + Public Seller Profiles + Notifications + Password Recovery) + Django Channels + Daphne ASGI + Pillow 13.0.0
 
 Database:
 PostgreSQL (Listings + Phone Contact & Image Upload Logs + Wishlist, Campus Requests, Chat, Universities, Verified Student Challenges & Quotas)

@@ -122,14 +122,15 @@ class WsTicketView(APIView):
         nonce = secrets.token_urlsafe(16)
         ttl_seconds = 60
 
-        # Store nonce in server-side cache mapped to user ID
+        # Store nonce in server-side cache mapped to user ID (auth_version is HMAC-signed in ticket)
         cache_key = f"ws_ticket_{nonce}"
         cache.set(cache_key, user.id, timeout=ttl_seconds)
 
-        # Sign payload with timestamp
+        # Sign payload with timestamp and user auth_version
         signer = TimestampSigner(salt='ws-chat-ticket')
         signed_ticket = signer.sign_object({
             'user_id': user.id,
+            'auth_version': user.auth_version,
             'nonce': nonce,
         })
 

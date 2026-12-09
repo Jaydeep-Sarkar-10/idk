@@ -112,9 +112,14 @@ const Login = () => {
           </div>
 
           <div className="field-group">
-            <label htmlFor="password" className="field-label">
-              Password
-            </label>
+            <div className="field-label-row">
+              <label htmlFor="password" className="field-label">
+                Password
+              </label>
+              <Link to="/forgot-password" className="auth-forgot-link">
+                Forgot password?
+              </Link>
+            </div>
             <div className="auth-password-wrap">
               <input
                 id="password"

@@ -82,8 +82,21 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
+  const clearLocalSession = useCallback(() => {
+    localStorage.removeItem('access_token');
+    setUser(null);
+  }, []);
+
+  useEffect(() => {
+    const handleInvalidated = () => {
+      clearLocalSession();
+    };
+    window.addEventListener('sasta:session-invalidated', handleInvalidated);
+    return () => window.removeEventListener('sasta:session-invalidated', handleInvalidated);
+  }, [clearLocalSession]);
+
   return (
-    <AuthContext.Provider value={{ user, setUser, refreshUser, login, googleLogin, signup, logout, loading }}>
+    <AuthContext.Provider value={{ user, setUser, refreshUser, clearLocalSession, login, googleLogin, signup, logout, loading }}>
       {children}
     </AuthContext.Provider>
   );

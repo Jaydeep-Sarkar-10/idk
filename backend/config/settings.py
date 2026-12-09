@@ -276,6 +276,18 @@ WISHLIST_THROTTLE_RATE = os.environ.get('WISHLIST_THROTTLE_RATE', '60/min')
 # In-App Notification Retention
 NOTIFICATION_RETENTION_DAYS = int(os.environ.get('NOTIFICATION_RETENTION_DAYS', '90'))
 
+# Password Recovery, Trusted Origin & Shared Gmail SMTP Budget
+FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:5173').strip().rstrip('/')
+PASSWORD_RESET_TIMEOUT = int(os.environ.get('PASSWORD_RESET_TIMEOUT', '900'))
+PASSWORD_RESET_EMAIL_COOLDOWN_SECONDS = int(os.environ.get('PASSWORD_RESET_EMAIL_COOLDOWN_SECONDS', '60'))
+PASSWORD_RESET_MAX_EMAILS_PER_HOUR = int(os.environ.get('PASSWORD_RESET_MAX_EMAILS_PER_HOUR', '3'))
+PASSWORD_RESET_MAX_EMAILS_PER_DAY = int(os.environ.get('PASSWORD_RESET_MAX_EMAILS_PER_DAY', '5'))
+PASSWORD_RESET_MAX_IP_PER_HOUR = int(os.environ.get('PASSWORD_RESET_MAX_IP_PER_HOUR', '10'))
+PASSWORD_RESET_VALIDATE_WINDOW_SECONDS = int(os.environ.get('PASSWORD_RESET_VALIDATE_WINDOW_SECONDS', '900'))
+PASSWORD_RESET_MAX_VALIDATE_IP_WINDOW = int(os.environ.get('PASSWORD_RESET_MAX_VALIDATE_IP_WINDOW', '20'))
+PASSWORD_RESET_LOG_RETENTION_DAYS = int(os.environ.get('PASSWORD_RESET_LOG_RETENTION_DAYS', '30'))
+SHARED_SMTP_DAILY_BUDGET = int(os.environ.get('SHARED_SMTP_DAILY_BUDGET', '450'))
+
 AUTH_USER_MODEL = 'accounts.User'
 
 CORS_ALLOWED_ORIGINS = [
@@ -285,7 +297,7 @@ CORS_ALLOW_CREDENTIALS = True
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'accounts.authentication.VersionedJWTAuthentication',
     ),
     'DEFAULT_THROTTLE_RATES': {
         'wishlist': WISHLIST_THROTTLE_RATE,

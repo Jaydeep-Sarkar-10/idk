@@ -2,7 +2,12 @@ from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import StudentVerificationChallenge, University, UniversityEmailDomain
+from .models import (
+    PasswordResetRequestLog,
+    StudentVerificationChallenge,
+    University,
+    UniversityEmailDomain,
+)
 from .verification_service import revoke_student_verification
 
 User = get_user_model()
@@ -105,6 +110,7 @@ class CustomUserAdmin(BaseUserAdmin):
         'is_student_verified',
         'student_verified_at',
         'firebase_uid',
+        'auth_version',
         'date_joined',
         'last_login',
     )
@@ -131,6 +137,7 @@ class CustomUserAdmin(BaseUserAdmin):
                     'is_active',
                     'is_staff',
                     'is_superuser',
+                    'auth_version',
                     'groups',
                     'user_permissions',
                 )
@@ -148,3 +155,16 @@ class CustomUserAdmin(BaseUserAdmin):
             },
         ),
     )
+
+
+@admin.register(PasswordResetRequestLog)
+class PasswordResetRequestLogAdmin(admin.ModelAdmin):
+    list_display = ('id', 'action', 'email_dispatched', 'request_ip', 'created_at')
+    list_filter = ('action', 'email_dispatched', 'created_at')
+    readonly_fields = ('email_hmac', 'request_ip', 'action', 'email_dispatched', 'created_at')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

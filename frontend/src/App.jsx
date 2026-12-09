@@ -15,6 +15,8 @@ import RequestDetails from './pages/Requests/RequestDetails';
 import Chat from './pages/Chat';
 import Signup from './pages/Signup';
 import Login from './pages/Login';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
 import Profile from './pages/Profile';
 import VerifyStudent from './pages/VerifyStudent';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -44,6 +46,8 @@ export default function App() {
 
               <Route path="/signup" element={<Signup />} />
               <Route path="/login" element={<Login />} />
+              <Route path="/forgot-password" element={<ForgotPassword />} />
+              <Route path="/reset-password" element={<ResetPassword />} />
 
               <Route element={<ProtectedRoute />}>
                 <Route path="/profile" element={<Profile />} />

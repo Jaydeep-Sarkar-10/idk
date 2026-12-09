@@ -16,6 +16,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.user = None
+        self.auth_version = None
         self.conversation_id = None
         self.room_group_name = None
         self.last_message_time = 0.0
@@ -30,6 +31,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             await self.close(code=4001)
             return
 
+        self.auth_version = self.scope.get('auth_version') or getattr(self.user, 'auth_version', 1)
+
         # 2. Extract conversation ID from URL route
         raw_conv_id = self.scope.get('url_route', {}).get('kwargs', {}).get('conversation_id')
         try:
@@ -38,8 +41,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             await self.close(code=4000)
             return
 
-        # 3. Check conversation membership and DB-backed student verification
-        is_member = await self._is_conversation_member(self.conversation_id, self.user.id)
+        # 3. Check conversation membership, active session version, and DB-backed verification
+        is_member = await self._is_conversation_member(self.conversation_id, self.user.id, self.auth_version)
         if not is_member:
             await self.close(code=4003)
             return
@@ -106,8 +109,21 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             })
             return
 
-        # Save message in PostgreSQL (re-checking active & verified status in DB)
-        status_flag, saved_msg = await self._save_message(self.conversation_id, self.user.id, clean_text)
+        # Save message in PostgreSQL (re-checking active session version & verified status in DB)
+        status_flag, saved_msg = await self._save_message(
+            self.conversation_id,
+            self.user.id,
+            clean_text,
+            self.auth_version,
+        )
+        if status_flag == 'session_revoked':
+            await self.send_json({
+                'type': 'error',
+                'code': 'session_revoked',
+                'error': 'Your session has expired after a security change. Please log in again.'
+            })
+            await self.close(code=4001)
+            return
         if status_flag == 'not_verified':
             await self.send_json({
                 'type': 'error',
@@ -135,20 +151,38 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     async def chat_message(self, event):
         """
         Handler for messages broadcasted to the conversation group.
+        Verifies this socket's auth_version hasn't been revoked before delivering private messages.
         """
+        if not await self._is_session_active(self.user.id, self.auth_version):
+            await self.close(code=4001)
+            return
         await self.send_json({
             'type': 'chat_message',
             'message': event['message']
         })
 
     @database_sync_to_async
-    def _is_conversation_member(self, conversation_id, user_id):
+    def _is_session_active(self, user_id, expected_auth_version):
+        if expected_auth_version is None:
+            return False
+        return User.objects.filter(
+            id=user_id,
+            is_active=True,
+            is_student_verified=True,
+            auth_version=expected_auth_version,
+        ).exists()
+
+    @database_sync_to_async
+    def _is_conversation_member(self, conversation_id, user_id, expected_auth_version=None):
         try:
-            is_verified = User.objects.filter(
-                id=user_id,
-                is_active=True,
-                is_student_verified=True,
-            ).exists()
+            filters = {
+                'id': user_id,
+                'is_active': True,
+                'is_student_verified': True,
+            }
+            if expected_auth_version is not None:
+                filters['auth_version'] = expected_auth_version
+            is_verified = User.objects.filter(**filters).exists()
             if not is_verified:
                 return False
             conv = Conversation.objects.get(id=conversation_id)
@@ -157,14 +191,14 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             return False
 
     @database_sync_to_async
-    def _save_message(self, conversation_id, user_id, content):
+    def _save_message(self, conversation_id, user_id, content, expected_auth_version=None):
         try:
-            is_verified = User.objects.filter(
-                id=user_id,
-                is_active=True,
-                is_student_verified=True,
-            ).exists()
-            if not is_verified:
+            user = User.objects.filter(id=user_id, is_active=True).first()
+            if not user:
+                return 'session_revoked', None
+            if expected_auth_version is not None and user.auth_version != expected_auth_version:
+                return 'session_revoked', None
+            if not user.is_student_verified:
                 return 'not_verified', None
 
             with transaction.atomic():

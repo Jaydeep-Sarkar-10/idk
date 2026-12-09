@@ -43,7 +43,8 @@ async function requestWithAuth(url, options = {}) {
         res = await doFetch();
       }
     } catch {
-      // Fall through to error handling below
+      localStorage.removeItem('access_token');
+      window.dispatchEvent(new CustomEvent('sasta:session-invalidated'));
     }
   }
 

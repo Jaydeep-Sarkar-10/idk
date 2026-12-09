@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from .email_service import EmailServiceError, send_email
 from .models import (
+    PasswordResetRequestLog,
     StudentVerificationChallenge,
     University,
     UniversityEmailDomain,
@@ -266,6 +267,22 @@ def issue_verification_otp(user, university_id, raw_email, client_ip=None):
             )
 
         if recent_24h.count() >= max_global_24h:
+            raise OTPRateLimitError(
+                'Verification email service is temporarily busy. Please try again later.',
+                code='global_daily_limit_exceeded',
+                retry_after=3600,
+            )
+
+        shared_smtp_budget = getattr(settings, 'SHARED_SMTP_DAILY_BUDGET', 450)
+        recovery_24h = PasswordResetRequestLog.objects.filter(
+            action__in=[
+                PasswordResetRequestLog.Action.REQUEST,
+                PasswordResetRequestLog.Action.CONFIRM_EMAIL,
+            ],
+            email_dispatched=True,
+            created_at__gte=since_24h,
+        ).count()
+        if (recent_24h.count() + recovery_24h) >= shared_smtp_budget:
             raise OTPRateLimitError(
                 'Verification email service is temporarily busy. Please try again later.',
                 code='global_daily_limit_exceeded',
