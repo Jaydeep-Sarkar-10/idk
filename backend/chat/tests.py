@@ -9,6 +9,7 @@ from rest_framework.test import APIClient
 from rest_framework import status
 from channels.testing import WebsocketCommunicator
 
+from accounts.agreement_service import record_user_agreements
 from accounts.models import University
 from config.asgi import application
 from chat.models import Conversation, Message
@@ -23,6 +24,7 @@ def verify_test_user(user, uni, uni_email):
     user.is_student_verified = True
     user.student_verified_at = timezone.now()
     user.save()
+    record_user_agreements(user)
     return user
 
 
@@ -247,6 +249,7 @@ class ChatRESTAPITests(TestCase):
             password='StrongPassword123!',
             mobile_number='9876543299'
         )
+        record_user_agreements(unverified)
         self.client.force_authenticate(user=unverified)
         for method, url in [
             ('get', '/api/chat/conversations/'),

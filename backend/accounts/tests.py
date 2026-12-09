@@ -168,6 +168,7 @@ class StudentVerificationTests(TestCase):
             domain='cuchd.in',
             defaults={'university': self.cu, 'is_active': True},
         )
+        from accounts.agreement_service import record_user_agreements
         self.user = User.objects.create_user(
             email='personal.user@gmail.com',
             username='cu_student',
@@ -180,6 +181,8 @@ class StudentVerificationTests(TestCase):
             password='StrongPassword123!',
             mobile_number='9876502222',
         )
+        record_user_agreements(self.user)
+        record_user_agreements(self.other_user)
 
     def _extract_otp_from_outbox(self, index=-1):
         msg = mail.outbox[index]
@@ -222,6 +225,10 @@ class StudentVerificationTests(TestCase):
             'mobile_number': '9876503333',
             'password': 'StrongPassword123!',
             'confirm_password': 'StrongPassword123!',
+            'accept_terms': True,
+            'acknowledge_privacy': True,
+            'terms_version': '1.0',
+            'privacy_policy_version': '1.0',
         }, format='json')
         self.assertEqual(signup_res.status_code, status.HTTP_201_CREATED)
         self.assertFalse(signup_res.json()['user']['is_student_verified'])
@@ -239,9 +246,15 @@ class StudentVerificationTests(TestCase):
                 'uid': 'firebase-uid-cuchd-1',
                 'email': '22bcs8888@cuchd.in',
                 'name': 'CU Student',
+                'email_verified': True,
+                'firebase': {'sign_in_provider': 'google.com'},
             }
             google_res = self.client.post('/api/accounts/google/', {
                 'id_token': 'fake-firebase-token',
+                'accept_terms': True,
+                'acknowledge_privacy': True,
+                'terms_version': '1.0',
+                'privacy_policy_version': '1.0',
             }, format='json')
             self.assertEqual(google_res.status_code, status.HTTP_200_OK)
             self.assertFalse(google_res.json()['user']['is_student_verified'])
@@ -774,6 +787,8 @@ class PasswordRecoveryTests(TestCase):
             password='OldPassword123!',
             mobile_number='9844400002',
         )
+        from accounts.agreement_service import record_user_agreements
+        record_user_agreements(self.user_unverified)
 
         self.user_google_only = self.User.objects.create_user(
             email='google.only@gmail.com',
@@ -950,6 +965,8 @@ class PasswordRecoveryTests(TestCase):
             password='OldPassword123!',
             mobile_number='9844400099',
         )
+        from accounts.agreement_service import record_user_agreements
+        record_user_agreements(extra_user)
         res_capped = self.client.post(
             '/api/accounts/password-reset/request/',
             {'email': extra_user.email},
@@ -1204,6 +1221,10 @@ class PasswordRecoverySessionInvalidationTests(TransactionTestCase):
         self.peer.student_verified_at = timezone.now()
         self.peer.save()
 
+        from accounts.agreement_service import record_user_agreements
+        record_user_agreements(self.user)
+        record_user_agreements(self.peer)
+
         self.listing = Listing.objects.create(
             seller=self.peer,
             title='Drafting Kit',
@@ -1344,3 +1365,444 @@ class PasswordRecoverySessionInvalidationTests(TransactionTestCase):
         self.assertEqual(revoked_output['code'], 4001)
 
         await comm_peer.disconnect()
+
+
+class LegalAgreementTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+        from rest_framework.test import APIClient
+        from accounts.models import University
+
+        self.User = get_user_model()
+        self.client = APIClient()
+        self.cu, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={'name': 'Chandigarh University', 'city': 'Mohali', 'state': 'Punjab', 'is_active': True},
+        )
+        self.legacy_verified = self.User.objects.create_user(
+            email='legacy.verified@gmail.com',
+            username='legacy_verified',
+            password='StrongPassword123!',
+            mobile_number='9888800001',
+        )
+        self.legacy_verified.university = self.cu
+        self.legacy_verified.university_email = 'legacy.verified@cuchd.in'
+        self.legacy_verified.is_student_verified = True
+        self.legacy_verified.student_verified_at = timezone.now()
+        self.legacy_verified.save()
+
+        self.inactive_user = self.User.objects.create_user(
+            email='legal.inactive@gmail.com',
+            username='legal_inactive',
+            password='StrongPassword123!',
+            mobile_number='9888800002',
+            is_active=False,
+        )
+
+    def test_public_legal_endpoints_and_no_fabricated_contact_details(self):
+        res = self.client.get('/api/accounts/legal/current/')
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body['terms_version'], '1.0')
+        self.assertEqual(body['privacy_policy_version'], '1.0')
+        self.assertTrue(body['is_draft'])
+        self.assertFalse(body['contact']['is_configured'])
+        self.assertEqual(body['contact']['support_email'], '')
+        self.assertTrue(len(body['privacy_policy']['sections']) >= 15)
+        self.assertTrue(len(body['terms']['sections']) >= 16)
+        self.assertTrue(body['terms']['content_hash'])
+        self.assertTrue(body['privacy_policy']['content_hash'])
+
+        # Unauthenticated status/accept must be rejected
+        self.assertEqual(self.client.get('/api/accounts/legal/status/').status_code, 401)
+        self.assertEqual(self.client.post('/api/accounts/legal/accept/', {}, format='json').status_code, 401)
+
+    def test_signup_requires_both_agreements_valid_versions_and_is_atomic(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounts.models import LegalDocumentVersion, UserAgreement
+
+        base_payload = {
+            'username': 'legal_signup_user',
+            'email': 'legal.signup@gmail.com',
+            'mobile_number': '9888800010',
+            'password': 'StrongPassword123!',
+            'confirm_password': 'StrongPassword123!',
+            'accept_terms': True,
+            'acknowledge_privacy': True,
+            'terms_version': '1.0',
+            'privacy_policy_version': '1.0',
+        }
+
+        # 1. Missing Terms acceptance fails cleanly with zero orphaned User or UserAgreement
+        missing_terms = {**base_payload, 'accept_terms': False}
+        res1 = self.client.post('/api/accounts/signup/', missing_terms, format='json')
+        self.assertEqual(res1.status_code, 400)
+        self.assertFalse(self.User.objects.filter(email='legal.signup@gmail.com').exists())
+        self.assertEqual(UserAgreement.objects.count(), 0)
+
+        # 2. Missing Privacy acknowledgment fails
+        missing_priv = {**base_payload, 'acknowledge_privacy': False}
+        res2 = self.client.post('/api/accounts/signup/', missing_priv, format='json')
+        self.assertEqual(res2.status_code, 400)
+        self.assertFalse(self.User.objects.filter(email='legal.signup@gmail.com').exists())
+
+        # 3. Unsupported / stale version fails
+        stale_ver = {**base_payload, 'terms_version': '0.9'}
+        res3 = self.client.post('/api/accounts/signup/', stale_ver, format='json')
+        self.assertEqual(res3.status_code, 400)
+        self.assertFalse(self.User.objects.filter(email='legal.signup@gmail.com').exists())
+
+        # 4. Simulate failed agreement persistence mid-signup -> rollback prevents orphaned User
+        with patch('accounts.serializers.record_user_agreements', side_effect=RuntimeError('Simulated DB failure')):
+            with self.assertRaises(RuntimeError):
+                self.client.post('/api/accounts/signup/', base_payload, format='json')
+        self.assertFalse(self.User.objects.filter(email='legal.signup@gmail.com').exists())
+
+        # 5. Valid signup creates user + both distinct agreement rows + immutable snapshot links
+        client_spoof_time = (timezone.now() - timedelta(days=365)).isoformat()
+        before = timezone.now()
+        ok_res = self.client.post(
+            '/api/accounts/signup/',
+            {**base_payload, 'recorded_at': client_spoof_time},
+            format='json',
+        )
+        after = timezone.now()
+        self.assertEqual(ok_res.status_code, 201)
+        data = ok_res.json()
+        self.assertFalse(data['user']['agreement_status']['requires_acceptance'])
+        self.assertTrue(data['user']['agreement_status']['terms_accepted'])
+        self.assertTrue(data['user']['agreement_status']['privacy_acknowledged'])
+
+        created_user = self.User.objects.get(email='legal.signup@gmail.com')
+        agreements = list(UserAgreement.objects.filter(user=created_user))
+        self.assertEqual(len(agreements), 2)
+        terms_row = next(a for a in agreements if a.document_type == UserAgreement.DocumentType.TERMS)
+        priv_row = next(a for a in agreements if a.document_type == UserAgreement.DocumentType.PRIVACY_POLICY)
+        self.assertEqual(terms_row.action, UserAgreement.Action.ACCEPTED)
+        self.assertEqual(priv_row.action, UserAgreement.Action.ACKNOWLEDGED)
+        self.assertEqual(terms_row.document_version, '1.0')
+        self.assertEqual(priv_row.document_version, '1.0')
+        self.assertGreaterEqual(terms_row.recorded_at, before - timedelta(seconds=2))
+        self.assertLessEqual(terms_row.recorded_at, after + timedelta(seconds=2))
+        self.assertIsNotNone(terms_row.document_snapshot)
+        self.assertTrue(terms_row.document_content_hash)
+        self.assertEqual(LegalDocumentVersion.objects.count(), 2)
+
+    def test_google_signup_cannot_bypass_agreements_while_existing_google_users_login_cleanly(self):
+        from accounts.models import UserAgreement
+        from accounts.agreement_service import record_user_agreements
+
+        with patch('accounts.views.verify_firebase_token') as mock_verify:
+            mock_verify.return_value = {
+                'uid': 'google-new-legal-uid',
+                'email': 'google.new.legal@gmail.com',
+                'name': 'Google Legal Student',
+                'email_verified': True,
+                'firebase': {'sign_in_provider': 'google.com'},
+            }
+
+            # 1. Brand new Google user without agreements gets 428 and NO account is created
+            res_blocked = self.client.post(
+                '/api/accounts/google/',
+                {'id_token': 'tok-new-1'},
+                format='json',
+            )
+            self.assertEqual(res_blocked.status_code, 428)
+            self.assertEqual(res_blocked.json().get('code'), 'legal_agreement_required')
+            self.assertFalse(self.User.objects.filter(email='google.new.legal@gmail.com').exists())
+            self.assertEqual(UserAgreement.objects.count(), 0)
+
+            # 2. Brand new Google user WITH agreements creates account cleanly with unusable password & agreements
+            res_created = self.client.post(
+                '/api/accounts/google/',
+                {
+                    'id_token': 'tok-new-2',
+                    'accept_terms': True,
+                    'acknowledge_privacy': True,
+                    'terms_version': '1.0',
+                    'privacy_policy_version': '1.0',
+                },
+                format='json',
+            )
+            self.assertEqual(res_created.status_code, 200)
+            g_user = self.User.objects.get(email='google.new.legal@gmail.com')
+            self.assertFalse(g_user.has_usable_password())
+            self.assertEqual(UserAgreement.objects.filter(user=g_user).count(), 2)
+
+            # 3. Subsequent Login page "Continue with Google" (without checkboxes) succeeds in 1 click
+            res_login_again = self.client.post(
+                '/api/accounts/google/',
+                {'id_token': 'tok-existing'},
+                format='json',
+            )
+            self.assertEqual(res_login_again.status_code, 200)
+            self.assertFalse(res_login_again.json()['user']['agreement_status']['requires_acceptance'])
+
+            # 4. Existing email-verified linking still blocks unverified Google claims & preserves non-accepted status cleanly
+            mock_verify.return_value = {
+                'uid': 'google-legacy-uid',
+                'email': 'legacy.verified@gmail.com',
+                'name': 'Legacy Verified',
+                'email_verified': True,
+                'firebase': {'sign_in_provider': 'google.com'},
+            }
+            res_existing_pending = self.client.post(
+                '/api/accounts/google/',
+                {'id_token': 'tok-legacy'},
+                format='json',
+            )
+            self.assertEqual(res_existing_pending.status_code, 200)
+            self.assertTrue(res_existing_pending.json()['user']['agreement_status']['requires_acceptance'])
+            record_user_agreements(self.legacy_verified)
+
+    def test_existing_user_enforcement_idempotency_version_history_and_admin_readonly(self):
+        from django.contrib.admin.sites import AdminSite
+        from accounts.admin import UserAgreementAdmin
+        from accounts.legal_documents import LEGAL_DOCUMENT_REGISTRY
+        from accounts.models import LegalDocumentVersion, UserAgreement
+
+        # Existing user without agreements is NOT falsely marked accepted
+        self.client.force_authenticate(user=self.legacy_verified)
+        status_res = self.client.get('/api/accounts/legal/status/')
+        self.assertEqual(status_res.status_code, 200)
+        self.assertTrue(status_res.json()['requires_acceptance'])
+
+        # Restricted Marketplace / Wishlist / Notification / Request / Chat endpoints reject with 403 legal_agreement_required
+        for method, url, payload in [
+            ('get', '/api/listings/my-listings/', None),
+            ('get', '/api/listings/wishlist/', None),
+            ('get', '/api/listings/wishlist/ids/', None),
+            ('post', '/api/listings/', {'title': 'Blocked'}),
+            ('post', '/api/requests/', {'title': 'Blocked'}),
+            ('get', '/api/notifications/', None),
+            ('get', '/api/chat/conversations/', None),
+            ('post', '/api/chat/ws-ticket/', {}),
+        ]:
+            res = getattr(self.client, method)(url, payload, format='json')
+            self.assertEqual(res.status_code, 403, f"Expected 403 on {method.upper()} {url}, got {res.status_code}")
+            self.assertEqual(res.json().get('code'), 'legal_agreement_required')
+
+        # Public browse, /me/, password recovery, and logout remain open
+        self.assertEqual(self.client.get('/api/listings/').status_code, 200)
+        self.assertEqual(self.client.get('/api/accounts/me/').status_code, 200)
+
+        # Inactive user cannot exploit /legal/accept/ or /legal/status/
+        self.client.force_authenticate(user=self.inactive_user)
+        self.assertEqual(self.client.get('/api/accounts/legal/status/').status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                '/api/accounts/legal/accept/',
+                {
+                    'accept_terms': True,
+                    'acknowledge_privacy': True,
+                    'terms_version': '1.0',
+                    'privacy_policy_version': '1.0',
+                },
+                format='json',
+            ).status_code,
+            403,
+        )
+
+        # Switch back to legacy_verified: stale version rejected, spoofed user_id ignored, idempotent, auth_version unchanged
+        self.client.force_authenticate(user=self.legacy_verified)
+        initial_auth_version = self.legacy_verified.auth_version
+        self.assertEqual(
+            self.client.post(
+                '/api/accounts/legal/accept/',
+                {
+                    'accept_terms': True,
+                    'acknowledge_privacy': True,
+                    'terms_version': '0.9',
+                    'privacy_policy_version': '1.0',
+                },
+                format='json',
+            ).status_code,
+            400,
+        )
+
+        accept_payload = {
+            'user': self.inactive_user.id,
+            'user_id': self.inactive_user.id,
+            'accept_terms': True,
+            'acknowledge_privacy': True,
+            'terms_version': '1.0',
+            'privacy_policy_version': '1.0',
+        }
+        acc1 = self.client.post('/api/accounts/legal/accept/', accept_payload, format='json')
+        acc2 = self.client.post('/api/accounts/legal/accept/', accept_payload, format='json')
+        self.assertEqual(acc1.status_code, 200)
+        self.assertEqual(acc2.status_code, 200)
+        self.assertEqual(UserAgreement.objects.filter(user=self.legacy_verified).count(), 2)
+        self.assertEqual(UserAgreement.objects.filter(user=self.inactive_user).count(), 0)
+        self.legacy_verified.refresh_from_db()
+        self.assertEqual(self.legacy_verified.auth_version, initial_auth_version)
+
+        # Marketplace access succeeds after acceptance
+        self.assertEqual(self.client.get('/api/listings/wishlist/ids/').status_code, 200)
+
+        # Version bump to 2.0 forces re-acceptance and preserves historical v1.0 records & snapshots
+        v2_terms = {
+            'document_type': 'TERMS',
+            'version': '2.0',
+            'title': 'Terms of Service v2',
+            'effective_date': '2027-01-01',
+            'summary_of_changes': 'Updated marketplace terms v2.',
+            'sections': [{'id': 's1', 'number': '1', 'title': 'V2 Terms', 'paragraphs': ['V2 body']}],
+        }
+        with patch.dict(LEGAL_DOCUMENT_REGISTRY, {('TERMS', '2.0'): v2_terms}):
+            with override_settings(LEGAL_TERMS_VERSION='2.0'):
+                self.assertEqual(self.client.get('/api/listings/wishlist/ids/').status_code, 403)
+                acc_v2 = self.client.post(
+                    '/api/accounts/legal/accept/',
+                    {
+                        'accept_terms': True,
+                        'acknowledge_privacy': True,
+                        'terms_version': '2.0',
+                        'privacy_policy_version': '1.0',
+                    },
+                    format='json',
+                )
+                self.assertEqual(acc_v2.status_code, 200)
+                # Historical v1.0 TERMS row preserved alongside new v2.0 TERMS row
+                self.assertEqual(
+                    UserAgreement.objects.filter(
+                        user=self.legacy_verified,
+                        document_type=UserAgreement.DocumentType.TERMS,
+                    ).count(),
+                    2,
+                )
+                self.assertTrue(
+                    LegalDocumentVersion.objects.filter(document_type='TERMS', version='1.0').exists()
+                )
+                self.assertTrue(
+                    LegalDocumentVersion.objects.filter(document_type='TERMS', version='2.0').exists()
+                )
+
+        # Admin read-only enforcement
+        admin_inst = UserAgreementAdmin(UserAgreement, AdminSite())
+        self.assertFalse(admin_inst.has_add_permission(None))
+        self.assertFalse(admin_inst.has_change_permission(None))
+
+        # Deployment check verifies W001 & W002 warnings vanish once approved & contact info configured
+        with override_settings(LEGAL_DOCUMENTS_APPROVED=False, PLATFORM_OPERATOR_NAME=''):
+            from accounts.checks import check_legal_launch_readiness
+            warns = check_legal_launch_readiness(None)
+            self.assertEqual({w.id for w in warns}, {'accounts.W001', 'accounts.W002'})
+
+        with override_settings(
+            LEGAL_DOCUMENTS_APPROVED=True,
+            PLATFORM_OPERATOR_NAME='Test Campus Ventures',
+            SUPPORT_EMAIL='support@example.org',
+            PRIVACY_CONTACT_EMAIL='privacy@example.org',
+            GRIEVANCE_CONTACT_NAME='Grievance Officer',
+            GRIEVANCE_CONTACT_EMAIL='grievance@example.org',
+            PLATFORM_CONTACT_ADDRESS='Campus Road, Mohali',
+        ):
+            from accounts.checks import check_legal_launch_readiness
+            self.assertEqual(check_legal_launch_readiness(None), [])
+
+
+class LegalAgreementWebSocketTests(TransactionTestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+        from accounts.models import University
+        from accounts.agreement_service import record_user_agreements
+        from chat.models import Conversation
+        from listings.models import Listing
+
+        self.User = get_user_model()
+        self.cu, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={'name': 'Chandigarh University', 'city': 'Mohali', 'state': 'Punjab', 'is_active': True},
+        )
+        self.buyer = self.User.objects.create_user(
+            email='wslegal1@gmail.com',
+            username='ws_legal_1',
+            password='StrongPassword123!',
+            mobile_number='9899900001',
+        )
+        self.buyer.university = self.cu
+        self.buyer.university_email = 'wslegal1@cuchd.in'
+        self.buyer.is_student_verified = True
+        self.buyer.student_verified_at = timezone.now()
+        self.buyer.save()
+        record_user_agreements(self.buyer)
+
+        self.seller = self.User.objects.create_user(
+            email='wslegal2@gmail.com',
+            username='ws_legal_2',
+            password='StrongPassword123!',
+            mobile_number='9899900002',
+        )
+        self.seller.university = self.cu
+        self.seller.university_email = 'wslegal2@cuchd.in'
+        self.seller.is_student_verified = True
+        self.seller.student_verified_at = timezone.now()
+        self.seller.save()
+        record_user_agreements(self.seller)
+
+        self.listing = Listing.objects.create(
+            seller=self.seller,
+            title='Legal Test Book',
+            description='Textbook',
+            category='Books & Study Materials',
+            listing_type=Listing.ListingType.SELL,
+            price='200.00',
+        )
+        self.conv = Conversation.objects.create(
+            buyer=self.buyer,
+            seller=self.seller,
+            listing=self.listing,
+            listing_title=self.listing.title,
+        )
+
+    async def test_websocket_blocks_ticket_and_active_socket_when_agreement_missing(self):
+        from asgiref.sync import sync_to_async
+        from channels.testing import WebsocketCommunicator
+        from rest_framework.test import APIClient
+        from accounts.legal_documents import LEGAL_DOCUMENT_REGISTRY
+        from config.asgi import application
+
+        def get_ticket(u):
+            c = APIClient()
+            c.force_authenticate(user=u)
+            return c.post('/api/chat/ws-ticket/').json()['ticket']
+
+        buyer_ticket_pre = await sync_to_async(get_ticket)(self.buyer)
+        buyer_live_ticket = await sync_to_async(get_ticket)(self.buyer)
+        seller_ticket = await sync_to_async(get_ticket)(self.seller)
+
+        comm_live = WebsocketCommunicator(application, f'/ws/chat/{self.conv.id}/?ticket={buyer_live_ticket}')
+        comm_seller = WebsocketCommunicator(application, f'/ws/chat/{self.conv.id}/?ticket={seller_ticket}')
+        ok1, _ = await comm_live.connect()
+        ok2, _ = await comm_seller.connect()
+        self.assertTrue(ok1 and ok2)
+
+        v2_terms = {
+            'document_type': 'TERMS',
+            'version': '2.0',
+            'title': 'Terms v2',
+            'effective_date': '2027-01-01',
+            'summary_of_changes': 'Updated terms',
+            'sections': [{'id': 's1', 'number': '1', 'title': 'V2', 'paragraphs': ['V2']}],
+        }
+        with patch.dict(LEGAL_DOCUMENT_REGISTRY, {('TERMS', '2.0'): v2_terms}):
+            with override_settings(LEGAL_TERMS_VERSION='2.0'):
+                # Pre-issued ticket cannot connect once new Terms version is enforced
+                comm_pre = WebsocketCommunicator(application, f'/ws/chat/{self.conv.id}/?ticket={buyer_ticket_pre}')
+                ok_pre, close_pre = await comm_pre.connect()
+                self.assertFalse(ok_pre)
+                self.assertEqual(close_pre, 4001)
+
+                # Connected socket cannot send messages once agreement is missing
+                await comm_live.send_json_to({'content': 'Attempt without accepting v2'})
+                err_msg = await comm_live.receive_json_from()
+                self.assertEqual(err_msg.get('code'), 'legal_agreement_required')
+                close_frame = await comm_live.receive_output()
+                self.assertEqual(close_frame['type'], 'websocket.close')
+                self.assertEqual(close_frame['code'], 4003)
+
+        await comm_seller.disconnect()

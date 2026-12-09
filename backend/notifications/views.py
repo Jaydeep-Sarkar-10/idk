@@ -4,6 +4,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.permissions import HasAcceptedCurrentLegalAgreements
 from .models import Notification
 from .permissions import IsActiveAuthenticatedUser
 from .serializers import MARKETPLACE_TYPES, MESSAGE_TYPES, NotificationSerializer
@@ -44,7 +45,7 @@ class PrivateNotificationHeadersMixin:
 
 
 class NotificationListView(PrivateNotificationHeadersMixin, generics.ListAPIView):
-    permission_classes = [IsActiveAuthenticatedUser]
+    permission_classes = [IsActiveAuthenticatedUser, HasAcceptedCurrentLegalAgreements]
     serializer_class = NotificationSerializer
     pagination_class = NotificationPagination
 
@@ -81,7 +82,7 @@ class NotificationListView(PrivateNotificationHeadersMixin, generics.ListAPIView
 
 
 class NotificationUnreadCountView(PrivateNotificationHeadersMixin, APIView):
-    permission_classes = [IsActiveAuthenticatedUser]
+    permission_classes = [IsActiveAuthenticatedUser, HasAcceptedCurrentLegalAgreements]
 
     def get(self, request):
         return Response(
@@ -91,7 +92,7 @@ class NotificationUnreadCountView(PrivateNotificationHeadersMixin, APIView):
 
 
 class NotificationMarkReadView(PrivateNotificationHeadersMixin, APIView):
-    permission_classes = [IsActiveAuthenticatedUser]
+    permission_classes = [IsActiveAuthenticatedUser, HasAcceptedCurrentLegalAgreements]
 
     def patch(self, request, pk):
         notif = (
@@ -112,7 +113,7 @@ class NotificationMarkReadView(PrivateNotificationHeadersMixin, APIView):
 
 
 class NotificationMarkAllReadView(PrivateNotificationHeadersMixin, APIView):
-    permission_classes = [IsActiveAuthenticatedUser]
+    permission_classes = [IsActiveAuthenticatedUser, HasAcceptedCurrentLegalAgreements]
 
     def post(self, request):
         result = mark_all_notifications_read(user_id=request.user.id)
@@ -120,7 +121,7 @@ class NotificationMarkAllReadView(PrivateNotificationHeadersMixin, APIView):
 
 
 class NotificationDeleteView(PrivateNotificationHeadersMixin, APIView):
-    permission_classes = [IsActiveAuthenticatedUser]
+    permission_classes = [IsActiveAuthenticatedUser, HasAcceptedCurrentLegalAgreements]
 
     def delete(self, request, pk):
         deleted_count, _ = Notification.objects.filter(pk=pk, recipient=request.user).delete()

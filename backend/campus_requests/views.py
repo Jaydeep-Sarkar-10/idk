@@ -4,7 +4,7 @@ from rest_framework import generics, permissions
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.exceptions import ValidationError, NotFound
 
-from accounts.permissions import IsVerifiedStudent
+from accounts.permissions import HasAcceptedCurrentLegalAgreements, IsVerifiedStudent
 from .models import Request
 from .serializers import RequestSerializer
 from .permissions import IsRequestOwnerOrReadOnly
@@ -22,7 +22,7 @@ class RequestListCreateView(generics.ListCreateAPIView):
 
     def get_permissions(self):
         if self.request.method == 'POST':
-            return [permissions.IsAuthenticated(), IsVerifiedStudent()]
+            return [permissions.IsAuthenticated(), HasAcceptedCurrentLegalAgreements(), IsVerifiedStudent()]
         return [permissions.AllowAny()]
 
     def get_queryset(self):
@@ -88,8 +88,13 @@ class RequestDetailView(generics.RetrieveUpdateDestroyAPIView):
         if self.request.method in permissions.SAFE_METHODS:
             return [permissions.AllowAny()]
         if self.request.method == 'DELETE':
-            return [permissions.IsAuthenticated(), IsRequestOwnerOrReadOnly()]
-        return [permissions.IsAuthenticated(), IsVerifiedStudent(), IsRequestOwnerOrReadOnly()]
+            return [permissions.IsAuthenticated(), HasAcceptedCurrentLegalAgreements(), IsRequestOwnerOrReadOnly()]
+        return [
+            permissions.IsAuthenticated(),
+            HasAcceptedCurrentLegalAgreements(),
+            IsVerifiedStudent(),
+            IsRequestOwnerOrReadOnly(),
+        ]
 
     def get_object(self):
         obj = super().get_object()
@@ -101,7 +106,7 @@ class RequestDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 class MyRequestsView(generics.ListAPIView):
     serializer_class = RequestSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, HasAcceptedCurrentLegalAgreements]
 
     def get_queryset(self):
         return (

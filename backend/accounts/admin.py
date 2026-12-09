@@ -3,10 +3,12 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 from .models import (
+    LegalDocumentVersion,
     PasswordResetRequestLog,
     StudentVerificationChallenge,
     University,
     UniversityEmailDomain,
+    UserAgreement,
 )
 from .verification_service import revoke_student_verification
 
@@ -162,6 +164,58 @@ class PasswordResetRequestLogAdmin(admin.ModelAdmin):
     list_display = ('id', 'action', 'email_dispatched', 'request_ip', 'created_at')
     list_filter = ('action', 'email_dispatched', 'created_at')
     readonly_fields = ('email_hmac', 'request_ip', 'action', 'email_dispatched', 'created_at')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(LegalDocumentVersion)
+class LegalDocumentVersionAdmin(admin.ModelAdmin):
+    list_display = ('document_type', 'version', 'publication_status', 'effective_date', 'created_at')
+    list_filter = ('document_type', 'publication_status', 'effective_date')
+    search_fields = ('document_type', 'version', 'title', 'content_hash')
+    readonly_fields = (
+        'document_type',
+        'version',
+        'title',
+        'effective_date',
+        'publication_status',
+        'content_hash',
+        'content_snapshot',
+        'created_at',
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(UserAgreement)
+class UserAgreementAdmin(admin.ModelAdmin):
+    list_display = (
+        'id',
+        'user',
+        'document_type',
+        'document_version',
+        'action',
+        'recorded_at',
+    )
+    list_filter = ('document_type', 'document_version', 'action', 'recorded_at')
+    search_fields = ('user__email', 'user__username', 'document_version', 'document_content_hash')
+    readonly_fields = (
+        'user',
+        'document_type',
+        'document_version',
+        'action',
+        'document_snapshot',
+        'document_content_hash',
+        'recorded_at',
+    )
 
     def has_add_permission(self, request):
         return False

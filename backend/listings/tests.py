@@ -17,6 +17,7 @@ from PIL import Image
 from rest_framework.test import APIClient
 from rest_framework import status
 
+from accounts.agreement_service import record_user_agreements
 from accounts.models import StudentVerificationChallenge, University
 from accounts.verification_service import revoke_student_verification
 from campus_requests.models import Request as CampusRequest
@@ -40,6 +41,7 @@ def verify_test_user(user, uni, uni_email):
     user.is_student_verified = True
     user.student_verified_at = timezone.now()
     user.save()
+    record_user_agreements(user)
     return user
 
 
@@ -345,6 +347,7 @@ class ListingAPITests(TestCase):
             password='StrongPassword123!',
             mobile_number='9876500099'
         )
+        record_user_agreements(unverified)
         owned_listing = Listing.objects.create(
             seller=unverified,
             title='Legacy Listing',
@@ -439,6 +442,7 @@ class SellerPhoneVisibilityTests(TestCase):
             password='StrongPassword123!',
             mobile_number='9811100004',
         )
+        record_user_agreements(self.unverified_user)
 
         self.sell_listing = Listing.objects.create(
             seller=self.seller,
@@ -967,6 +971,7 @@ class ListingImageUploadTests(TestCase):
             password='StrongPassword123!',
             mobile_number='9833300003',
         )
+        record_user_agreements(self.unverified)
 
     def test_valid_jpeg_png_webp_sell_rent_compression_orientation_and_metadata_stripping(self):
         self.client.force_authenticate(user=self.seller)
@@ -1658,6 +1663,7 @@ class WishlistAPITests(TestCase):
             password='StrongPassword123!',
             mobile_number='9866600003',
         )
+        record_user_agreements(self.buyer_unverified)
 
         self.sell_listing = Listing.objects.create(
             seller=self.seller,
@@ -1791,8 +1797,8 @@ class WishlistAPITests(TestCase):
         self.sell_listing.refresh_from_db()
 
         self.client.force_authenticate(user=self.buyer_verified)
-        # Query count check (1 session/auth or 0 under force_authenticate + 1 select_related Wishlist query)
-        with self.assertNumQueries(1):
+        # Bounded query count check (1 legal agreement check + 1 select_related Wishlist query)
+        with self.assertNumQueries(2):
             wl_res = self.client.get('/api/listings/wishlist/')
         self.assertEqual(wl_res.status_code, status.HTTP_200_OK)
         wl_data = wl_res.json()
@@ -2023,6 +2029,7 @@ class ListingPaginationTests(TestCase):
             username='pg_viewer',
             password='StrongPassword123!',
         )
+        record_user_agreements(self.viewer_unverified)
 
     def _seed_listings(self, total_sell=20, total_rent=10):
         sell_items = []

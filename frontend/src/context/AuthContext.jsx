@@ -30,19 +30,30 @@ export const AuthProvider = ({ children }) => {
     const data = await authAPI.login(credentials);
     localStorage.setItem('access_token', data.access);
     setUser(data.user);
+    return data.user;
   };
 
-  const googleLogin = async (idToken) => {
-    const data = await authAPI.googleLogin(idToken);
+  const googleLogin = async (idToken, agreementData = null) => {
+    const data = await authAPI.googleLogin(idToken, agreementData);
     localStorage.setItem('access_token', data.access);
     setUser(data.user);
+    return data.user;
   };
 
   const signup = async (userData) => {
     const data = await authAPI.signup(userData);
     localStorage.setItem('access_token', data.access);
     setUser(data.user);
+    return data.user;
   };
+
+  const acceptLegalAgreements = useCallback(async (payload) => {
+    const data = await authAPI.acceptLegalAgreements(payload);
+    if (data?.user) {
+      setUser(data.user);
+    }
+    return data;
+  }, []);
 
   const logout = async () => {
     try {
@@ -96,7 +107,20 @@ export const AuthProvider = ({ children }) => {
   }, [clearLocalSession]);
 
   return (
-    <AuthContext.Provider value={{ user, setUser, refreshUser, clearLocalSession, login, googleLogin, signup, logout, loading }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        setUser,
+        refreshUser,
+        clearLocalSession,
+        login,
+        googleLogin,
+        signup,
+        acceptLegalAgreements,
+        logout,
+        loading,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

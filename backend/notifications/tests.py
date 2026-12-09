@@ -14,6 +14,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from accounts.agreement_service import record_user_agreements
 from accounts.models import University
 from campus_requests.models import Request as CampusRequest
 from chat.consumers import ChatConsumer
@@ -35,6 +36,7 @@ def verify_user(user, uni, uni_email):
     user.is_student_verified = True
     user.student_verified_at = timezone.now()
     user.save()
+    record_user_agreements(user)
     return user
 
 
@@ -66,6 +68,7 @@ class NotificationAuthAndManagementTests(TestCase):
             password='StrongPassword123!',
             mobile_number='9811100022',
         )
+        record_user_agreements(self.user_b)
         self.inactive_user = User.objects.create_user(
             email='notifinactive@gmail.com',
             username='notif_inactive',
@@ -162,14 +165,14 @@ class NotificationAuthAndManagementTests(TestCase):
 
         self.client.force_authenticate(user=self.user_a)
 
-        # Unread count uses 1 query and matches 13 unread notifications (12 marketplace + 1 message)
-        with self.assertNumQueries(1):
+        # Unread count uses 2 bounded queries (1 legal agreement check + 1 count) and matches 13 unread notifications
+        with self.assertNumQueries(2):
             count_res = self.client.get('/api/notifications/unread-count/')
         self.assertEqual(count_res.status_code, 200)
         self.assertEqual(count_res.json(), {'unread_count': 13})
 
-        # List uses 2 bounded queries (COUNT + SELECT) and defaults to page_size=20, capped at 50
-        with self.assertNumQueries(2):
+        # List uses 3 bounded queries (1 legal agreement check + COUNT + SELECT) and defaults to page_size=20, capped at 50
+        with self.assertNumQueries(3):
             page1 = self.client.get('/api/notifications/')
         self.assertEqual(page1.status_code, 200)
         self.assertEqual(page1.json()['count'], 23)

@@ -12,6 +12,7 @@ const FOCUS_REFRESH_DEBOUNCE_MS = 2000;
 export const NotificationProvider = ({ children }) => {
   const { user, loading: authLoading } = useAuth();
   const userId = user?.id ?? null;
+  const agreementsPending = Boolean(user?.agreement_status?.requires_acceptance);
 
   // Context-keyed state guarantees immediate reset on logout or account switches
   const [unreadState, setUnreadState] = useState({ userId: null, count: 0 });
@@ -117,7 +118,7 @@ export const NotificationProvider = ({ children }) => {
     unreadInFlightRef.current = false;
     inFlightMutationsRef.current.clear();
 
-    if (authLoading || !userId) {
+    if (authLoading || !userId || agreementsPending) {
       unreadSeqRef.current += 1;
       recentSeqRef.current += 1;
       return undefined;
@@ -196,7 +197,7 @@ export const NotificationProvider = ({ children }) => {
         recentAbortRef.current = null;
       }
     };
-  }, [userId, authLoading, clearScheduledPoll, refreshUnreadCount]);
+  }, [userId, authLoading, agreementsPending, clearScheduledPoll, refreshUnreadCount]);
 
   const fetchRecentNotifications = useCallback(async () => {
     const targetUserId = activeUserIdRef.current;

@@ -308,3 +308,112 @@ class PasswordResetRequestLog(models.Model):
 
     def __str__(self):
         return f"PasswordResetLog #{self.id} ({self.action})"
+
+
+class LegalDocumentVersion(models.Model):
+    """
+    Immutable published or draft snapshot for each versioned legal document.
+    Ensures every UserAgreement can always be traced to the exact text presented.
+    """
+    class DocumentType(models.TextChoices):
+        TERMS = 'TERMS', 'Terms of Service'
+        PRIVACY_POLICY = 'PRIVACY_POLICY', 'Privacy Policy'
+
+    class PublicationStatus(models.TextChoices):
+        DRAFT = 'DRAFT', 'Draft (Pending Owner & Legal Review)'
+        APPROVED = 'APPROVED', 'Owner Approved'
+
+    document_type = models.CharField(max_length=32, choices=DocumentType.choices)
+    version = models.CharField(max_length=32)
+    title = models.CharField(max_length=255)
+    effective_date = models.CharField(max_length=32)
+    publication_status = models.CharField(
+        max_length=20,
+        choices=PublicationStatus.choices,
+        default=PublicationStatus.DRAFT,
+    )
+    content_hash = models.CharField(max_length=64)
+    content_snapshot = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['document_type', '-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['document_type', 'version'],
+                name='unique_legal_doc_type_version',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['document_type', 'version'], name='legaldoc_type_ver_idx'),
+        ]
+
+    def __str__(self):
+        return f"{self.document_type} v{self.version} ({self.publication_status})"
+
+
+class UserAgreement(models.Model):
+    """
+    Versioned legal acceptance (Terms of Service) and acknowledgment (Privacy Policy) log.
+    Uses server timestamps only and never overwrites historical version acceptances.
+    """
+    class DocumentType(models.TextChoices):
+        TERMS = 'TERMS', 'Terms of Service'
+        PRIVACY_POLICY = 'PRIVACY_POLICY', 'Privacy Policy'
+
+    class Action(models.TextChoices):
+        ACCEPTED = 'ACCEPTED', 'Accepted'
+        ACKNOWLEDGED = 'ACKNOWLEDGED', 'Acknowledged'
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='legal_agreements',
+    )
+    document_type = models.CharField(max_length=32, choices=DocumentType.choices)
+    document_version = models.CharField(max_length=32)
+    action = models.CharField(max_length=20, choices=Action.choices)
+    document_snapshot = models.ForeignKey(
+        LegalDocumentVersion,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='user_agreements',
+    )
+    document_content_hash = models.CharField(max_length=64, blank=True, default='')
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-recorded_at', '-id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'document_type', 'document_version', 'action'],
+                name='unique_user_doc_version_action',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (
+                        models.Q(document_type='TERMS')
+                        & models.Q(action='ACCEPTED')
+                    )
+                    | (
+                        models.Q(document_type='PRIVACY_POLICY')
+                        & models.Q(action='ACKNOWLEDGED')
+                    )
+                ),
+                name='valid_agreement_document_action_pair',
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=['user', 'document_type', 'document_version'],
+                name='ua_user_doc_ver_idx',
+            ),
+            models.Index(fields=['recorded_at'], name='ua_recorded_at_idx'),
+        ]
+
+    def __str__(self):
+        return (
+            f"UserAgreement #{self.id}: user={self.user_id} "
+            f"{self.document_type} v{self.document_version} ({self.action})"
+        )

@@ -9,11 +9,13 @@ export const authAPI = {
       credentials: 'include',
       body: JSON.stringify(data),
     });
+    const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = await res.json();
-      throw err;
+      const errObj = typeof payload === 'object' && payload !== null ? { ...payload } : { detail: 'Signup failed.' };
+      errObj.status = res.status;
+      throw errObj;
     }
-    return res.json();
+    return payload;
   },
 
   async login(data) {
@@ -23,25 +25,33 @@ export const authAPI = {
       credentials: 'include',
       body: JSON.stringify(data),
     });
+    const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = await res.json();
-      throw err;
+      const errObj = typeof payload === 'object' && payload !== null ? { ...payload } : { detail: 'Login failed.' };
+      errObj.status = res.status;
+      throw errObj;
     }
-    return res.json();
+    return payload;
   },
 
-  async googleLogin(idToken) {
+  async googleLogin(idToken, agreementData = null) {
+    const bodyPayload = {
+      id_token: idToken,
+      ...(agreementData && typeof agreementData === 'object' ? agreementData : {}),
+    };
     const res = await fetch(`${API_BASE_URL}/google/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ id_token: idToken }),
+      body: JSON.stringify(bodyPayload),
     });
+    const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = await res.json();
-      throw err;
+      const errObj = typeof payload === 'object' && payload !== null ? { ...payload } : { detail: 'Google login failed.' };
+      errObj.status = res.status;
+      throw errObj;
     }
-    return res.json();
+    return payload;
   },
 
   async logout(token) {
@@ -255,5 +265,45 @@ export const authAPI = {
       { uid, token, new_password, confirm_password },
       options
     );
+  },
+
+  async getLegalCurrent(options = {}) {
+    const includeSections = options.includeSections !== false;
+    const qs = includeSections ? '' : '?include_sections=false';
+    let res;
+    try {
+      res = await fetch(`${API_BASE_URL}/legal/current/${qs}`, {
+        method: 'GET',
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError' || options.signal?.aborted) {
+        throw err;
+      }
+      throw {
+        status: 0,
+        code: 'network_error',
+        detail: 'Unable to load legal document details right now.',
+      };
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const errObj = typeof data === 'object' && data !== null ? { ...data } : { detail: 'Unable to load legal documents.' };
+      errObj.status = res.status;
+      throw errObj;
+    }
+    return data;
+  },
+
+  async getLegalStatus() {
+    return this._requestWithAuth('/legal/status/', { method: 'GET' });
+  },
+
+  async acceptLegalAgreements(payload) {
+    return this._requestWithAuth('/legal/accept/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   }
 };

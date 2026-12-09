@@ -6,6 +6,7 @@ import { WishlistContext } from './useWishlist';
 export const WishlistProvider = ({ children }) => {
   const { user, loading: authLoading } = useAuth();
   const userId = user?.id ?? null;
+  const agreementsPending = Boolean(user?.agreement_status?.requires_acceptance);
 
   // Context-keyed state guarantees instant reset when user logs out or switches accounts
   const [wishlistState, setWishlistState] = useState({ userId: null, ids: [] });
@@ -55,7 +56,7 @@ export const WishlistProvider = ({ children }) => {
   useEffect(() => {
     if (authLoading) return undefined;
 
-    if (!userId) {
+    if (!userId || agreementsPending) {
       fetchSeqRef.current += 1;
       inFlightRef.current.clear();
       return undefined;
@@ -83,7 +84,7 @@ export const WishlistProvider = ({ children }) => {
     return () => {
       cancelled = true;
     };
-  }, [userId, authLoading]);
+  }, [userId, authLoading, agreementsPending]);
 
   const savedIds = useMemo(
     () => (wishlistState.userId === userId && userId ? wishlistState.ids : []),

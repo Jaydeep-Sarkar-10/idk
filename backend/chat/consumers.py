@@ -5,6 +5,7 @@ from channels.db import database_sync_to_async
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
+from accounts.agreement_service import has_accepted_current_legal_agreements
 from notifications.services import notify_chat_message_persisted
 from .models import Conversation, Message
 
@@ -124,6 +125,14 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             })
             await self.close(code=4001)
             return
+        if status_flag == 'legal_agreement_required':
+            await self.send_json({
+                'type': 'error',
+                'code': 'legal_agreement_required',
+                'error': 'Please review and accept the current Terms of Service and Privacy Policy to continue.'
+            })
+            await self.close(code=4003)
+            return
         if status_flag == 'not_verified':
             await self.send_json({
                 'type': 'error',
@@ -165,12 +174,13 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     def _is_session_active(self, user_id, expected_auth_version):
         if expected_auth_version is None:
             return False
-        return User.objects.filter(
+        user = User.objects.filter(
             id=user_id,
             is_active=True,
             is_student_verified=True,
             auth_version=expected_auth_version,
-        ).exists()
+        ).first()
+        return bool(user and has_accepted_current_legal_agreements(user))
 
     @database_sync_to_async
     def _is_conversation_member(self, conversation_id, user_id, expected_auth_version=None):
@@ -182,8 +192,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             }
             if expected_auth_version is not None:
                 filters['auth_version'] = expected_auth_version
-            is_verified = User.objects.filter(**filters).exists()
-            if not is_verified:
+            user = User.objects.filter(**filters).first()
+            if not user or not has_accepted_current_legal_agreements(user):
                 return False
             conv = Conversation.objects.get(id=conversation_id)
             return conv.buyer_id == user_id or conv.seller_id == user_id
@@ -198,6 +208,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 return 'session_revoked', None
             if expected_auth_version is not None and user.auth_version != expected_auth_version:
                 return 'session_revoked', None
+            if not has_accepted_current_legal_agreements(user):
+                return 'legal_agreement_required', None
             if not user.is_student_verified:
                 return 'not_verified', None
 

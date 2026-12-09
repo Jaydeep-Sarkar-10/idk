@@ -9,11 +9,21 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.views import TokenRefreshView
 from django.contrib.auth import authenticate, get_user_model
 from django.conf import settings
+from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 from listings.models import Listing
+from .agreement_service import (
+    get_current_legal_bundle,
+    get_user_agreement_status,
+    has_valid_inline_agreements,
+    record_user_agreements,
+)
+from .legal_documents import get_current_versions
 from .models import StudentVerificationChallenge, University
+from .permissions import HasAcceptedCurrentLegalAgreements
 from .serializers import (
+    LegalAcceptSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
     PasswordResetValidateSerializer,
@@ -210,8 +220,23 @@ class GoogleLoginView(APIView):
                 existing_user.save(update_fields=['firebase_uid'])
                 user = existing_user
 
-        # 3. Create new user if still not found
+        # 3. Enforce legal acceptance before creating a new Google-backed account
         if not user:
+            agreements_ok, agreement_errors = has_valid_inline_agreements(request.data)
+            if not agreements_ok:
+                versions = get_current_versions()
+                return Response(
+                    {
+                        'code': 'legal_agreement_required',
+                        'requires_agreement': True,
+                        'detail': 'Please review and accept the Terms of Service and Privacy Policy to finish creating your account.',
+                        'errors': agreement_errors,
+                        'terms_version': versions['terms_version'],
+                        'privacy_policy_version': versions['privacy_policy_version'],
+                    },
+                    status=status.HTTP_428_PRECONDITION_REQUIRED,
+                )
+
             base_username = name.replace(' ', '').lower()
             if not base_username:
                 base_username = email.split('@')[0]
@@ -222,14 +247,16 @@ class GoogleLoginView(APIView):
                 username = f"{base_username}{counter}"
                 counter += 1
 
-            user = User.objects.create_user(
-                email=email,
-                username=username,
-                mobile_number=None,
-            )
-            user.firebase_uid = firebase_uid
-            user.set_unusable_password()
-            user.save()
+            with transaction.atomic():
+                user = User.objects.create_user(
+                    email=email,
+                    username=username,
+                    mobile_number=None,
+                )
+                user.firebase_uid = firebase_uid
+                user.set_unusable_password()
+                user.save()
+                record_user_agreements(user)
             user = User.objects.select_related('university').get(pk=user.pk)
 
         if not user.is_active:
@@ -272,7 +299,7 @@ class UniversityListView(generics.ListAPIView):
 
 
 class SendStudentOTPView(APIView):
-    permission_classes = (permissions.IsAuthenticated,)
+    permission_classes = (permissions.IsAuthenticated, HasAcceptedCurrentLegalAgreements)
 
     def post(self, request):
         serializer = SendOTPSerializer(data=request.data)
@@ -299,7 +326,7 @@ class SendStudentOTPView(APIView):
 
 
 class VerifyStudentOTPView(APIView):
-    permission_classes = (permissions.IsAuthenticated,)
+    permission_classes = (permissions.IsAuthenticated, HasAcceptedCurrentLegalAgreements)
 
     def post(self, request):
         serializer = VerifyOTPSerializer(data=request.data)
@@ -492,3 +519,62 @@ class PasswordResetConfirmView(_NoStoreRecoveryMixin, APIView):
         except PasswordRecoveryError as exc:
             return _password_recovery_error_response(exc)
         return Response(result, status=status.HTTP_200_OK)
+
+
+class LegalCurrentView(APIView):
+    """
+    Public read-only endpoint serving authoritative Terms of Service & Privacy Policy
+    versions, effective dates, publication draft status, contact metadata, and section text.
+    """
+    permission_classes = (permissions.AllowAny,)
+
+    def get(self, request):
+        include_sections = request.query_params.get('include_sections', 'true').strip().lower() not in ('0', 'false', 'no')
+        bundle = get_current_legal_bundle(include_sections=include_sections)
+        response = Response(bundle, status=status.HTTP_200_OK)
+        response['Cache-Control'] = 'no-cache'
+        return response
+
+
+class LegalStatusView(APIView):
+    """
+    Authenticated endpoint returning only the requesting user's versioned legal agreement status.
+    """
+    permission_classes = (permissions.IsAuthenticated,)
+
+    def get(self, request):
+        if not request.user.is_active:
+            return Response({'error': 'This account is inactive.'}, status=status.HTTP_403_FORBIDDEN)
+        status_payload = get_user_agreement_status(request.user)
+        response = Response(status_payload, status=status.HTTP_200_OK)
+        response['Cache-Control'] = 'private, no-store'
+        response['Pragma'] = 'no-cache'
+        return response
+
+
+class LegalAcceptView(APIView):
+    """
+    Authenticated endpoint recording explicit Terms acceptance and Privacy Policy acknowledgment
+    for the current published document versions using server-side timestamps.
+    """
+    permission_classes = (permissions.IsAuthenticated,)
+
+    def post(self, request):
+        if not request.user.is_active:
+            return Response({'error': 'This account is inactive.'}, status=status.HTTP_403_FORBIDDEN)
+        serializer = LegalAcceptSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        agreement_status = record_user_agreements(request.user)
+        fresh_user = User.objects.select_related('university').get(pk=request.user.pk)
+        response = Response(
+            {
+                'detail': 'Legal agreements recorded successfully.',
+                'status': agreement_status,
+                'user': UserSerializer(fresh_user).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+        response['Cache-Control'] = 'private, no-store'
+        response['Pragma'] = 'no-cache'
+        return response

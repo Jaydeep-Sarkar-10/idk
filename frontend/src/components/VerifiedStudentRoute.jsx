@@ -21,6 +21,10 @@ const VerifiedStudentRoute = () => {
     return <Navigate to="/login" state={{ from: targetPath }} replace />;
   }
 
+  if (user.agreement_status?.requires_acceptance && location.pathname !== '/accept-terms') {
+    return <Navigate to="/accept-terms" state={{ from: targetPath }} replace />;
+  }
+
   if (!user.is_student_verified) {
     return (
       <Navigate

@@ -10,7 +10,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
-from accounts.permissions import IsVerifiedStudent
+from accounts.permissions import HasAcceptedCurrentLegalAgreements, IsVerifiedStudent
 from accounts.verification_service import get_client_ip
 from .contact_service import ContactAccessError, ContactRateLimitError, reveal_listing_phone
 from .image_service import (
@@ -67,7 +67,7 @@ class ListingListCreateView(generics.ListCreateAPIView):
 
     def get_permissions(self):
         if self.request.method == 'POST':
-            return [permissions.IsAuthenticated(), IsVerifiedStudent()]
+            return [permissions.IsAuthenticated(), HasAcceptedCurrentLegalAgreements(), IsVerifiedStudent()]
         return [permissions.AllowAny()]
 
     def get_queryset(self):
@@ -215,8 +215,13 @@ class ListingDetailView(generics.RetrieveUpdateDestroyAPIView):
         if self.request.method in permissions.SAFE_METHODS:
             return [permissions.AllowAny()]
         if self.request.method == 'DELETE' or self._is_unverified_owner_safety_request():
-            return [permissions.IsAuthenticated(), IsSellerOrReadOnly()]
-        return [permissions.IsAuthenticated(), IsVerifiedStudent(), IsSellerOrReadOnly()]
+            return [permissions.IsAuthenticated(), HasAcceptedCurrentLegalAgreements(), IsSellerOrReadOnly()]
+        return [
+            permissions.IsAuthenticated(),
+            HasAcceptedCurrentLegalAgreements(),
+            IsVerifiedStudent(),
+            IsSellerOrReadOnly(),
+        ]
 
     def get_object(self):
         obj = super().get_object()
@@ -274,7 +279,7 @@ class ListingImageDeleteView(APIView):
     Explicit owner-only endpoint to remove a listing's product photograph.
     Accessible to unverified owners for privacy/safety.
     """
-    permission_classes = [permissions.IsAuthenticated, IsSellerOrReadOnly]
+    permission_classes = [permissions.IsAuthenticated, HasAcceptedCurrentLegalAgreements, IsSellerOrReadOnly]
 
     def delete(self, request, pk):
         listing = generics.get_object_or_404(Listing, pk=pk)
@@ -294,7 +299,7 @@ class ListingImageDeleteView(APIView):
 
 class MyListingsView(generics.ListAPIView):
     serializer_class = ListingSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, HasAcceptedCurrentLegalAgreements]
 
     def get_queryset(self):
         return (
@@ -310,7 +315,7 @@ class ListingContactView(APIView):
     Protected contact disclosure endpoint returning the seller's mobile number
     only to eligible, verified students from the same university when consented.
     """
-    permission_classes = [permissions.IsAuthenticated, IsVerifiedStudent]
+    permission_classes = [permissions.IsAuthenticated, HasAcceptedCurrentLegalAgreements, IsVerifiedStudent]
 
     def finalize_response(self, request, response, *args, **kwargs):
         response = super().finalize_response(request, response, *args, **kwargs)
@@ -351,7 +356,7 @@ class WishlistListView(APIView):
     Return the authenticated active user's saved Wishlist entries in a single query.
     University verification is not required.
     """
-    permission_classes = [permissions.IsAuthenticated, IsActiveAuthenticatedUser]
+    permission_classes = [permissions.IsAuthenticated, HasAcceptedCurrentLegalAgreements, IsActiveAuthenticatedUser]
 
     def get(self, request):
         entries = (
@@ -369,7 +374,7 @@ class WishlistIdsView(APIView):
     """
     Lightweight endpoint returning only the authenticated user's saved listing IDs and count.
     """
-    permission_classes = [permissions.IsAuthenticated, IsActiveAuthenticatedUser]
+    permission_classes = [permissions.IsAuthenticated, HasAcceptedCurrentLegalAgreements, IsActiveAuthenticatedUser]
 
     def get(self, request):
         listing_ids = list(
@@ -385,7 +390,7 @@ class WishlistItemView(APIView):
     """
     Idempotently save (POST) or remove (DELETE) a listing in the authenticated user's Wishlist.
     """
-    permission_classes = [permissions.IsAuthenticated, IsActiveAuthenticatedUser]
+    permission_classes = [permissions.IsAuthenticated, HasAcceptedCurrentLegalAgreements, IsActiveAuthenticatedUser]
     throttle_classes = [WishlistMutationThrottle]
 
     def post(self, request, listing_id):

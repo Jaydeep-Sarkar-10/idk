@@ -4,6 +4,7 @@ from django.core.cache import cache
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.auth import get_user_model
 from channels.db import database_sync_to_async
+from accounts.agreement_service import has_accepted_current_legal_agreements
 
 User = get_user_model()
 
@@ -14,6 +15,8 @@ def get_user_from_id(user_id, expected_auth_version=None):
         user = User.objects.get(id=user_id, is_active=True, is_student_verified=True)
         effective_version = 1 if expected_auth_version is None else expected_auth_version
         if user.auth_version != effective_version:
+            return AnonymousUser()
+        if not has_accepted_current_legal_agreements(user):
             return AnonymousUser()
         return user
     except User.DoesNotExist:

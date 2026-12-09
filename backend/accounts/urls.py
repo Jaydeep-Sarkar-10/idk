@@ -2,6 +2,9 @@ from django.urls import path
 from .views import (
     CustomTokenRefreshView,
     GoogleLoginView,
+    LegalAcceptView,
+    LegalCurrentView,
+    LegalStatusView,
     LoginView,
     LogoutView,
     MeView,
@@ -31,4 +34,7 @@ urlpatterns = [
     path('student/send-otp/', SendStudentOTPView.as_view(), name='student_send_otp'),
     path('student/verify-otp/', VerifyStudentOTPView.as_view(), name='student_verify_otp'),
     path('student/status/', StudentVerificationStatusView.as_view(), name='student_verification_status'),
+    path('legal/current/', LegalCurrentView.as_view(), name='legal_current'),
+    path('legal/status/', LegalStatusView.as_view(), name='legal_status'),
+    path('legal/accept/', LegalAcceptView.as_view(), name='legal_accept'),
 ]

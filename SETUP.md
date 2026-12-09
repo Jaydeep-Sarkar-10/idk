@@ -1171,19 +1171,83 @@ Sasta OLX provides email-based self-service password recovery at `/forgot-passwo
 
 ---
 
+# 34. Privacy Policy, Terms of Service & Versioned User Agreement System
+
+Sasta OLX includes draft-status Privacy Policy (`/privacy-policy`), Terms of Service (`/terms`), shared Footer navigation, and versioned PostgreSQL-backed agreement tracking across Email Signup, Google Sign-In, existing users (`/accept-terms`), REST permissions, and WebSocket chat.
+
+### 34.1 Legal Document Routes, Versioning & Historical Preservation
+
+* **Public Routes (`frontend/src/App.jsx`)**:
+  * `/privacy-policy` (`PrivacyPolicy` -> `LegalDocumentView`): Accessible without login or university verification; covers Introduction, Information Collected, Processing Purposes, Public Visibility, Phone Number Privacy, Student Verification, Chat Privacy, Cookies & Storage, Third-Party Services, Data Retention & Cleanup, Security Measures, Privacy Rights, Age Eligibility, Policy Changes, and Contact/Grievance metadata.
+  * `/terms` (`TermsOfService` -> `LegalDocumentView`): Accessible without login or university verification; covers Acceptance, Platform Role & Limitations, Eligibility, Seller/Lender Duties, Buyer Duties, Rentals, Prohibited Products, Prohibited Conduct, Content License, Suspension/Removal, Disputes, Availability, IP/Branding, Governing Law & Grievances, Changes, and Contact metadata.
+  * `/accept-terms` (`AcceptTerms`): Dedicated agreement screen for authenticated users whose account lacks current `TERMS` acceptance or `PRIVACY_POLICY` acknowledgment, preserving safe internal redirects (`location.state.from`) and offering a **Log out** option.
+* **Authoritative Version & Immutable Snapshots (`backend/accounts/legal_documents.py` + `accounts.LegalDocumentVersion`)**:
+  * Controlled by `LEGAL_TERMS_VERSION=1.0`, `LEGAL_PRIVACY_POLICY_VERSION=1.0`, and `LEGAL_DOCUMENTS_APPROVED=False` (`settings.py`).
+  * `LegalDocumentVersion` persists immutable snapshots (`effective_date`, `publication_status`, `content_hash` SHA-256, `content_snapshot` JSON) keyed by `(document_type, version)` without overwriting historical versions when new versions are published.
+  * Draft status banner remains visible until the platform owner approves finalized legal copy (`LEGAL_DOCUMENTS_APPROVED=True`).
+
+### 34.2 UserAgreement Model, Acceptance vs Acknowledgment & Admin
+
+* **`accounts.UserAgreement`** (`accounts/migrations/0006_legaldocumentversion_useragreement.py`):
+  * Fields: `user` (`CASCADE`), `document_type` (`TERMS` | `PRIVACY_POLICY`), `document_version`, `action` (`ACCEPTED` | `ACKNOWLEDGED`), `document_snapshot` (`PROTECT`), `document_content_hash`, and server-generated `recorded_at`.
+  * Enforces distinct contractual acceptance (`TERMS` -> `ACCEPTED`) vs privacy notice acknowledgment (`PRIVACY_POLICY` -> `ACKNOWLEDGED`) at the database constraint level (`valid_agreement_document_action_pair` + `unique_user_doc_version_action`), without bundling unrelated marketing consent or modifying per-listing `show_phone_number` consent.
+* **Django Admin (`accounts/admin.py`)**: Both `LegalDocumentVersionAdmin` and `UserAgreementAdmin` are strictly read-only (`has_add_permission = False`, `has_change_permission = False`).
+
+### 34.3 Agreement APIs, Auth Integrations & Backend Enforcement
+
+* **Endpoints (`backend/accounts/urls.py`)**:
+  * `GET /api/accounts/legal/current/` (`AllowAny`): Returns authoritative current versions, effective dates, `is_draft`, `contact` configuration, `content_hash`, and structured sections.
+  * `GET /api/accounts/legal/status/` (`IsAuthenticated`, `private, no-store`): Returns current user agreement status (`requires_acceptance`, versions, timestamps).
+  * `POST /api/accounts/legal/accept/` (`IsAuthenticated`, `private, no-store`): Idempotently records `TERMS` (`ACCEPTED`) and `PRIVACY_POLICY` (`ACKNOWLEDGED`) for `request.user` without incrementing `auth_version` or overwriting prior versions; rejects inactive accounts (`403`) and stale/unsupported versions (`400`).
+* **Email Signup (`SignupSerializer` & `Signup.jsx`)**: Requires two explicit unchecked checkboxes and matching current versions; user creation and agreement persistence run inside one `transaction.atomic()` block.
+* **Google Auth (`GoogleLoginView` & `Login.jsx` / `Signup.jsx`)**: Existing Google accounts continue 1-click sign-in (`200`). Brand-new Google users without valid agreements receive HTTP `428 Precondition Required` (`code="legal_agreement_required"`) without creating a Django user; `Login.jsx` presents inline acceptance controls in component memory and completes creation once accepted.
+* **Existing User Transition & Backend Gate (`HasAcceptedCurrentLegalAgreements`)**:
+  * Existing accounts are never backfilled with false historical acceptance.
+  * Public browsing (`/marketplace`, `/requests`, `/seller/:id`, `/privacy-policy`, `/terms`), `/api/accounts/me/`, password recovery, logout, `/legal/status/`, and `/legal/accept/` remain accessible; marketplace mutations, Wishlist, Campus Requests creation/edits, Notifications, Student OTP verification, Chat REST, and Chat WebSockets (`TicketAuthMiddleware` + `ChatConsumer`) enforce acceptance (`403 legal_agreement_required` / WebSocket close `4003` or `4001`).
+* **Deployment Guard (`accounts/checks.py`)**: `manage.py check --deploy` emits warnings `accounts.W001` / `accounts.W002` whenever `LEGAL_DOCUMENTS_APPROVED=False` or mandatory contact settings (`PLATFORM_OPERATOR_NAME`, `SUPPORT_EMAIL`, `PRIVACY_CONTACT_EMAIL`, `GRIEVANCE_CONTACT_NAME`, `GRIEVANCE_CONTACT_EMAIL`, `PLATFORM_CONTACT_ADDRESS`) remain empty.
+
+### 34.4 Applicable Indian Legal References & Privacy-Request Process
+
+* Drafted with reference to public resources from MeitY ([meity.gov.in](https://www.meity.gov.in/)), India Code ([indiacode.nic.in](https://www.indiacode.nic.in/)), and Department of Consumer Affairs ([consumeraffairs.gov.in](https://consumeraffairs.gov.in/)), distinguishing enacted statutes from phased commencement dates:
+  * **Digital Personal Data Protection Act, 2023 & DPDP Rules, 2025 (G.S.R. 846(E) / G.S.R. 843(E), notified Nov 2025)**: Phased rollout—institutional Board provisions effective immediately (Nov 2025), Consent Manager rule at 1 year (Nov 2026), core Data Fiduciary notice/security/erasure/grievance/children provisions at 18 months (May 2027).
+  * **Information Technology Act, 2000 & IT (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021**: Intermediary due-diligence, prominent Policy/Terms publication, and unlawful content takedown framework.
+  * **Consumer Protection Act, 2019 & Consumer Protection (E-Commerce) Rules, 2020**: Peer-to-peer classifieds applicability requires owner legal counsel review rather than assuming all e-commerce marketplace mandates apply identically.
+* **Manual Privacy Rights Process (MVP)**: Self-service edits cover mobile number, phone-sharing toggles, listings, images, Wishlist, and notifications. Account deletion, full access exports, and grievance requests require verified manual handling once official contact channels are configured. Note: `firebase/analytics` auto-initialization is disabled by default unless `VITE_ENABLE_FIREBASE_ANALYTICS=true` is approved.
+
+### 34.5 Owner Decisions Still Required & Pre-Launch Legal Checklist
+
+* Confirm `PLATFORM_OPERATOR_NAME`, `SUPPORT_EMAIL`, `PRIVACY_CONTACT_EMAIL`, `GRIEVANCE_CONTACT_NAME`, `GRIEVANCE_CONTACT_EMAIL`, and `PLATFORM_CONTACT_ADDRESS` in production `.env`.
+* Have qualified Indian legal counsel review and approve draft Privacy Policy & Terms of Service (`LEGAL_DOCUMENTS_APPROVED=True`) and clarify DPDP/IT Rules/E-Commerce Rules applicability, governing law/forum, and anonymized agreement retention on account erasure.
+* Approve proposed `18+` pilot eligibility policy (or implement verifiable parental-consent safeguards as a launch blocker if minors are permitted).
+* Decide whether Public Seller Profiles (`/seller/:id`) should remain accessible for verified students with `0` active listings (`accounts/views.py`: `PublicSellerProfileView`).
+* Conduct trademark & brand clearance for the **Sasta OLX** name (no OLX or Chandigarh University affiliation claimed).
+* Configure scheduled execution of retention cleanup jobs (`cleanup_notifications`, `cleanup_password_reset_logs`, `cleanup_old_contact_logs`), verify production TLS/HTTPS and PostgreSQL backup/encryption policies, and update Privacy Policy §9 if cloud hosting or Cloudinary storage is adopted.
+
+### 34.6 Manual End-to-End Test Guide
+
+1. Open `/privacy-policy` and `/terms` as a guest; verify version/effective date/draft banner, TOC links, mobile collapsible TOC, and Footer links (`Privacy Policy`, `Terms of Service`, `Contact`).
+2. Open `/signup`; confirm both agreement checkboxes start unchecked, Sign Up & Google buttons remain disabled until checked, test opening policy links in new tabs without clearing form inputs, and test backend `400` rejection if checkboxes/versions are tampered with.
+3. Complete signup for a test account and inspect `UserAgreements` & `LegalDocumentVersions` in Django Admin (`/admin/`) to confirm read-only server timestamps.
+4. Test brand-new Google login on `/login` (`428` inline agreement card -> account creation) vs existing Google login (1-click login).
+5. Test an existing account lacking `UserAgreement` rows: confirm login routes to `/accept-terms`, restricted marketplace endpoints return `403 legal_agreement_required`, and accepting unlocks full access without resetting passwords or sessions.
+6. Test incrementing `LEGAL_TERMS_VERSION` in an isolated test environment and verify historical `v1.0` records stay intact alongside new `v2.0` acceptance.
+7. Test logout, account switching, password recovery (`/forgot-password`), and responsive layouts (`360px`–`1920px`).
+
+---
+
 ## Project Status
 
 The project currently uses:
 
 ```text
 Frontend:
-React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI + Paginated Marketplace & Public Seller Profiles + In-App Notification Center + Forgot Password & Reset Password Flows
+React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI + Paginated Marketplace & Public Seller Profiles + In-App Notification Center + Forgot Password & Reset Password Flows + Privacy Policy, Terms of Service, Global Footer & Versioned Agreement Acceptance
 
 Backend:
-Django 6.1.1 + Django REST Framework (VersionedJWTAuthentication + bounded Pagination + Public Seller Profiles + Notifications + Password Recovery) + Django Channels + Daphne ASGI + Pillow 13.0.0
+Django 6.1.1 + Django REST Framework (VersionedJWTAuthentication + HasAcceptedCurrentLegalAgreements + bounded Pagination + Public Seller Profiles + Notifications + Password Recovery + Legal Version Registry) + Django Channels + Daphne ASGI + Pillow 13.0.0
 
 Database:
-PostgreSQL (Listings + Phone Contact & Image Upload Logs + Wishlist, Campus Requests, Chat, Universities, Verified Student Challenges & Quotas)
+PostgreSQL (Users, LegalDocumentVersions & UserAgreements + Listings, Phone Contact & Image Upload Logs + Wishlist, Campus Requests, Chat, Universities, Verified Student Challenges & Quotas)
 
 Media Storage:
 Django FileSystemStorage (local dev `MEDIA_ROOT`, replaceable `STORAGES['default']`)
@@ -1195,5 +1259,5 @@ Real-Time:
 WebSockets + InMemoryChannelLayer (local) / channels_redis (production)
 
 Authentication & Access Control:
-Email/Password + Google/Firebase + Django JWT + University Email OTP Verification + Same-University Contact Reveal Enforcement + Cryptographic WS Ticket Auth
+Email/Password + Google/Firebase + Versioned Legal Agreements + Django JWT + University Email OTP Verification + Same-University Contact Reveal Enforcement + Cryptographic WS Ticket Auth
 ```

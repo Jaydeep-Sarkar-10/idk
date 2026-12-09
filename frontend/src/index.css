@@ -480,3 +480,13 @@ dialog.app-dialog::backdrop {
     scroll-behavior: auto !important;
   }
 }
+
+.app-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-main {
+  flex: 1 0 auto;
+}

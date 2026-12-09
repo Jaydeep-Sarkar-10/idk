@@ -1,6 +1,7 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { Navbar } from './components/layout/Navbar';
+import { Footer } from './components/layout/Footer';
 import Home from './pages/Home';
 import Marketplace from './pages/Marketplace';
 import SellerProfile from './pages/SellerProfile';
@@ -17,6 +18,9 @@ import Signup from './pages/Signup';
 import Login from './pages/Login';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
+import AcceptTerms from './pages/AcceptTerms';
+import PrivacyPolicy from './pages/PrivacyPolicy';
+import TermsOfService from './pages/TermsOfService';
 import Profile from './pages/Profile';
 import VerifyStudent from './pages/VerifyStudent';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -25,45 +29,60 @@ import { AuthProvider } from './context/AuthContext';
 import { WishlistProvider } from './context/WishlistContext';
 import { NotificationProvider } from './context/NotificationContext';
 
+function AppLayout() {
+  const location = useLocation();
+  const isChatRoute = location.pathname.startsWith('/chat');
+
+  return (
+    <div className="app-shell">
+      <a href="#main-content" className="skip-link visually-hidden">
+        Skip to main content
+      </a>
+      <Navbar />
+      <main id="main-content" tabIndex={-1} className="app-main">
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/marketplace" element={<Marketplace />} />
+          <Route path="/seller/:id" element={<SellerProfile />} />
+          <Route path="/product/:id" element={<ProductDetails />} />
+          <Route path="/requests" element={<Requests />} />
+          <Route path="/requests/:id" element={<RequestDetails />} />
+          <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+          <Route path="/terms" element={<TermsOfService />} />
+
+          <Route path="/signup" element={<Signup />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/accept-terms" element={<AcceptTerms />} />
+
+          <Route element={<ProtectedRoute />}>
+            <Route path="/profile" element={<Profile />} />
+            <Route path="/verify-student" element={<VerifyStudent />} />
+            <Route path="/my-listings" element={<MyListings />} />
+            <Route path="/my-listings/:id/edit" element={<EditListing />} />
+            <Route path="/wishlist" element={<Wishlist />} />
+            <Route path="/notifications" element={<Notifications />} />
+          </Route>
+
+          <Route element={<VerifiedStudentRoute />}>
+            <Route path="/sell" element={<CreateListing />} />
+            <Route path="/chat" element={<Chat />} />
+          </Route>
+        </Routes>
+      </main>
+      {!isChatRoute && <Footer />}
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
         <WishlistProvider>
           <NotificationProvider>
-            <a href="#main-content" className="skip-link visually-hidden">
-            Skip to main content
-          </a>
-          <Navbar />
-          <main id="main-content" tabIndex={-1}>
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/marketplace" element={<Marketplace />} />
-              <Route path="/seller/:id" element={<SellerProfile />} />
-              <Route path="/product/:id" element={<ProductDetails />} />
-              <Route path="/requests" element={<Requests />} />
-              <Route path="/requests/:id" element={<RequestDetails />} />
-
-              <Route path="/signup" element={<Signup />} />
-              <Route path="/login" element={<Login />} />
-              <Route path="/forgot-password" element={<ForgotPassword />} />
-              <Route path="/reset-password" element={<ResetPassword />} />
-
-              <Route element={<ProtectedRoute />}>
-                <Route path="/profile" element={<Profile />} />
-                <Route path="/verify-student" element={<VerifyStudent />} />
-                <Route path="/my-listings" element={<MyListings />} />
-                <Route path="/my-listings/:id/edit" element={<EditListing />} />
-                <Route path="/wishlist" element={<Wishlist />} />
-                <Route path="/notifications" element={<Notifications />} />
-              </Route>
-
-              <Route element={<VerifiedStudentRoute />}>
-                <Route path="/sell" element={<CreateListing />} />
-                <Route path="/chat" element={<Chat />} />
-              </Route>
-            </Routes>
-          </main>
+            <AppLayout />
           </NotificationProvider>
         </WishlistProvider>
       </AuthProvider>

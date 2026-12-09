@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework import status
 
+from accounts.agreement_service import record_user_agreements
 from accounts.models import University
 from campus_requests.models import Request as CampusRequest
 from listings.models import Listing
@@ -19,6 +20,7 @@ def verify_test_user(user, uni, uni_email):
     user.is_student_verified = True
     user.student_verified_at = timezone.now()
     user.save()
+    record_user_agreements(user)
     return user
 
 
@@ -339,6 +341,7 @@ class CampusRequestAPITests(TestCase):
             password='StrongPassword123!',
             mobile_number='9876599999'
         )
+        record_user_agreements(unverified)
         legacy_req = CampusRequest.objects.create(
             user=unverified,
             title='Legacy Request',

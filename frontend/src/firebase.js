@@ -15,6 +15,19 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
-const analytics = getAnalytics(app);
+
+// Non-essential Firebase Analytics is disabled by default unless explicitly enabled and approved.
+let analytics = null;
+if (
+  typeof window !== "undefined" &&
+  import.meta.env.VITE_ENABLE_FIREBASE_ANALYTICS === "true" &&
+  firebaseConfig.measurementId
+) {
+  try {
+    analytics = getAnalytics(app);
+  } catch {
+    analytics = null;
+  }
+}
 
 export { app, auth, googleProvider, analytics };

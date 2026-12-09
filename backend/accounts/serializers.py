@@ -10,6 +10,11 @@ from django.utils import timezone
 import re
 
 from listings.models import Listing
+from .agreement_service import (
+    get_user_agreement_status,
+    record_user_agreements,
+    validate_agreement_payload,
+)
 from .models import University
 
 User = get_user_model()
@@ -102,6 +107,7 @@ class UniversitySerializer(serializers.ModelSerializer):
 class UserSerializer(serializers.ModelSerializer):
     university = UniversitySummarySerializer(read_only=True)
     has_public_seller_profile = serializers.SerializerMethodField()
+    agreement_status = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -116,6 +122,7 @@ class UserSerializer(serializers.ModelSerializer):
             'university',
             'university_email',
             'has_public_seller_profile',
+            'agreement_status',
         )
         read_only_fields = (
             'id',
@@ -126,12 +133,16 @@ class UserSerializer(serializers.ModelSerializer):
             'university',
             'university_email',
             'has_public_seller_profile',
+            'agreement_status',
         )
 
     def get_has_public_seller_profile(self, obj):
         if is_seller_publicly_verified(obj):
             return True
         return Listing.objects.filter(seller_id=obj.pk, status=Listing.Status.ACTIVE).exists()
+
+    def get_agreement_status(self, obj):
+        return get_user_agreement_status(obj)
 
     def to_internal_value(self, data):
         if isinstance(data, dict) and data.get('mobile_number') == '':
@@ -173,10 +184,24 @@ class UserSerializer(serializers.ModelSerializer):
 class SignupSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, required=True, validators=[validate_password])
     confirm_password = serializers.CharField(write_only=True, required=True)
+    accept_terms = serializers.BooleanField(write_only=True, required=True)
+    acknowledge_privacy = serializers.BooleanField(write_only=True, required=True)
+    terms_version = serializers.CharField(write_only=True, required=True, trim_whitespace=True)
+    privacy_policy_version = serializers.CharField(write_only=True, required=True, trim_whitespace=True)
 
     class Meta:
         model = User
-        fields = ('username', 'email', 'mobile_number', 'password', 'confirm_password')
+        fields = (
+            'username',
+            'email',
+            'mobile_number',
+            'password',
+            'confirm_password',
+            'accept_terms',
+            'acknowledge_privacy',
+            'terms_version',
+            'privacy_policy_version',
+        )
 
     def validate_email(self, value):
         return value.lower()
@@ -198,17 +223,36 @@ class SignupSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         if attrs['password'] != attrs['confirm_password']:
             raise serializers.ValidationError({"confirm_password": "Password fields didn't match."})
+        validate_agreement_payload(attrs, enforce_all=True)
         return attrs
 
     def create(self, validated_data):
         validated_data.pop('confirm_password')
-        user = User.objects.create_user(
-            email=validated_data['email'],
-            username=validated_data['username'],
-            mobile_number=validated_data['mobile_number'],
-            password=validated_data['password']
-        )
+        validated_data.pop('accept_terms', None)
+        validated_data.pop('acknowledge_privacy', None)
+        validated_data.pop('terms_version', None)
+        validated_data.pop('privacy_policy_version', None)
+
+        with transaction.atomic():
+            user = User.objects.create_user(
+                email=validated_data['email'],
+                username=validated_data['username'],
+                mobile_number=validated_data['mobile_number'],
+                password=validated_data['password']
+            )
+            record_user_agreements(user)
         return user
+
+
+class LegalAcceptSerializer(serializers.Serializer):
+    accept_terms = serializers.BooleanField(required=True)
+    acknowledge_privacy = serializers.BooleanField(required=True)
+    terms_version = serializers.CharField(max_length=32, trim_whitespace=True)
+    privacy_policy_version = serializers.CharField(max_length=32, trim_whitespace=True)
+
+    def validate(self, attrs):
+        validate_agreement_payload(attrs, enforce_all=True)
+        return attrs
 
 
 class SendOTPSerializer(serializers.Serializer):

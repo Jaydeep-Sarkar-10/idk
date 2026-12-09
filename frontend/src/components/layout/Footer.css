@@ -1,0 +1,114 @@
+.site-footer {
+  background-color: #0B0F0D;
+  color: #D9C7A3;
+  border-top: 1px solid #3E5A3F;
+  padding: var(--space-8) 0;
+  margin-top: auto;
+}
+
+.site-footer-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+@media (min-width: 768px) {
+  .site-footer-inner {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.site-footer-brand {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.site-footer-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: fit-content;
+}
+
+.site-footer-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background-color: #1F2A1F;
+  border: 1px solid #B08D57;
+  color: #D9C7A3;
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: var(--font-size-sm);
+}
+
+.site-footer-name {
+  font-family: var(--font-heading);
+  font-size: var(--font-size-lg);
+  font-weight: 800;
+  color: #FFFDFA;
+}
+
+.site-footer-tagline {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: #D9C7A3;
+}
+
+.site-footer-disclaimer {
+  font-size: var(--font-size-xs);
+  color: #8CA98C;
+}
+
+.site-footer-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+@media (min-width: 768px) {
+  .site-footer-nav {
+    align-items: flex-end;
+  }
+}
+
+.site-footer-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.site-footer-link {
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: #E8DFCC;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  transition: color var(--transition-fast);
+}
+
+.site-footer-legal-link {
+  font-size: var(--font-size-xs);
+  color: #B08D57;
+  font-weight: 600;
+}
+
+.site-footer-link:hover {
+  color: #FFFDFA;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.site-footer-link:focus-visible {
+  outline: 2px solid #D9C7A3;
+  outline-offset: 3px;
+  border-radius: var(--radius-xs);
+}

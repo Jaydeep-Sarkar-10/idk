@@ -288,6 +288,19 @@ PASSWORD_RESET_MAX_VALIDATE_IP_WINDOW = int(os.environ.get('PASSWORD_RESET_MAX_V
 PASSWORD_RESET_LOG_RETENTION_DAYS = int(os.environ.get('PASSWORD_RESET_LOG_RETENTION_DAYS', '30'))
 SHARED_SMTP_DAILY_BUDGET = int(os.environ.get('SHARED_SMTP_DAILY_BUDGET', '450'))
 
+# Legal Documents, Versioning & Owner Contact Configuration (Blank Until Owner Confirmed)
+LEGAL_TERMS_VERSION = os.environ.get('LEGAL_TERMS_VERSION', '1.0').strip() or '1.0'
+LEGAL_PRIVACY_POLICY_VERSION = os.environ.get('LEGAL_PRIVACY_POLICY_VERSION', '1.0').strip() or '1.0'
+LEGAL_DOCUMENTS_APPROVED = os.environ.get('LEGAL_DOCUMENTS_APPROVED', 'False').lower() in ('true', '1', 'yes')
+LEGAL_ENFORCE_EXISTING_USERS = os.environ.get('LEGAL_ENFORCE_EXISTING_USERS', 'True').lower() in ('true', '1', 'yes')
+
+PLATFORM_OPERATOR_NAME = os.environ.get('PLATFORM_OPERATOR_NAME', '').strip()
+SUPPORT_EMAIL = os.environ.get('SUPPORT_EMAIL', '').strip()
+PRIVACY_CONTACT_EMAIL = os.environ.get('PRIVACY_CONTACT_EMAIL', '').strip()
+GRIEVANCE_CONTACT_NAME = os.environ.get('GRIEVANCE_CONTACT_NAME', '').strip()
+GRIEVANCE_CONTACT_EMAIL = os.environ.get('GRIEVANCE_CONTACT_EMAIL', '').strip()
+PLATFORM_CONTACT_ADDRESS = os.environ.get('PLATFORM_CONTACT_ADDRESS', '').strip()
+
 AUTH_USER_MODEL = 'accounts.User'
 
 CORS_ALLOWED_ORIGINS = [
