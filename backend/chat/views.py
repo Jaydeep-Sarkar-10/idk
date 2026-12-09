@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.exceptions import PermissionDenied, NotFound
+from rest_framework.throttling import UserRateThrottle
 
 from accounts.permissions import HasAcceptedCurrentLegalAgreements, IsVerifiedStudent
 from notifications.services import mark_conversation_notifications_read
@@ -28,8 +29,21 @@ class StandardResultsSetPagination(PageNumberPagination):
     max_page_size = 100
 
 
+class ConversationCreateThrottle(UserRateThrottle):
+    scope = 'conversation_create'
+
+
+class WsTicketThrottle(UserRateThrottle):
+    scope = 'ws_ticket'
+
+
 class ConversationListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated, HasAcceptedCurrentLegalAgreements, IsVerifiedStudent]
+
+    def get_throttles(self):
+        if self.request.method == 'POST':
+            return [ConversationCreateThrottle()]
+        return []
 
     def get_serializer_class(self):
         if self.request.method == 'POST':
@@ -116,6 +130,7 @@ class WsTicketView(APIView):
     Does not expose raw JWT tokens in WebSocket URLs or access logs.
     """
     permission_classes = [permissions.IsAuthenticated, HasAcceptedCurrentLegalAgreements, IsVerifiedStudent]
+    throttle_classes = [WsTicketThrottle]
 
     def post(self, request, *args, **kwargs):
         user = request.user

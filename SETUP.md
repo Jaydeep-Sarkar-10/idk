@@ -1235,19 +1235,75 @@ Sasta OLX includes draft-status Privacy Policy (`/privacy-policy`), Terms of Ser
 
 ---
 
+## 35. Security Hardening & Production Readiness
+
+This section documents the security hardening architecture, configuration requirements, operational commands, and pre-deployment readiness checklist for Sasta OLX. See [SECURITY_AUDIT.md](file:///c:/Users/Jaydeep/OneDrive/Desktop/Sasta%20OLX/SECURITY_AUDIT.md) for the complete finding inventory and remediation summary.
+
+### 35.1 Authentication, Session & Origin Security
+
+* **JWT Token Blacklist & Rotation**: `rest_framework_simplejwt.token_blacklist` is installed with `BLACKLIST_AFTER_ROTATION=True` in `backend/config/settings.py`. `CustomTokenRefreshView` and `LogoutView` invalidate rotated/logged-out refresh tokens while preserving `User.auth_version` session invalidation on password reset and logout.
+* **Cookie CSRF / Origin Defense**: `CustomTokenRefreshView` and `LogoutView` enforce `_is_trusted_browser_origin` against `Origin`/`Referer` headers using `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS` when `SameSite=Lax` refresh cookies are sent.
+* **Case-Insensitive Account Email Uniqueness**: `User` enforces a PostgreSQL functional unique constraint `unique_lower_account_email` on `Lower('email')` (`backend/accounts/migrations/0007_user_unique_lower_account_email.py`), paired with `email__iexact` and `IntegrityError` handling in `SignupSerializer`.
+* **Strict Firebase Google Sign-In**: `GoogleLoginView` requires `firebase.sign_in_provider == 'google.com'` and `email_verified is True`, validates active-account eligibility before mutating `firebase_uid`, rejects mismatched `firebase_uid` bindings (`403 firebase_uid_mismatch`), wraps creation atomically, and relies on sanitized errors in `backend/accounts/firebase_admin.py` (`'Invalid or expired Google authentication token.'`).
+* **Frontend Single-Flight Token Refresh**: `frontend/src/api/auth.js` exposes `authAPI.refreshAccessToken()` with shared in-flight deduplication wired across `auth.js`, `listings.js`, `notifications.js`, `requests.js`, and `chat.js`, plus cookie-based session recovery in `AuthContext.initAuth()`.
+
+### 35.2 Authorization, Agreements & Anti-Abuse Protections
+
+* **Rate Limiting (`backend/accounts/throttles.py`)**: Dedicated DRF throttles cover login by IP (`LoginIPThrottle`), login by SHA-256 hashed account identifier (`LoginIdentifierThrottle`), signup (`SignupIPThrottle`), Google sign-in (`GoogleAuthIPThrottle`), token refresh (`TokenRefreshIPThrottle`), legal acceptance (`LegalAcceptRateThrottle`), WS ticket issuance (`WsTicketThrottle`), conversation creation (`ConversationCreateThrottle`), listing creation (`ListingCreateThrottle`), and campus request creation (`RequestCreateThrottle`). `TrustedIPRateThrottle` prevents header spoofing when proxy trust is disabled.
+* **Canonical DB Lock Ordering & Contact Quota Integrity**: `ContactRevealLog.listing` uses `on_delete=models.SET_NULL` (`backend/listings/migrations/0005_alter_contactreveallog_listing.py`) so deleting a listing cannot reset contact reveal quotas. Per-IP contact quota enforcement acquires `VerificationQuotaLock('contact_ip:<ip>')`, and `contact_service.py` / `listings/serializers.py` follow canonical `User -> Listing` lock ordering.
+* **Active University & Legal Snapshot Checks**: `IsVerifiedStudent` (`backend/accounts/permissions.py`) and WebSocket auth require `university__is_active=True`. `agreement_service.py` verifies both `document_content_hash` and `document_snapshot__publication_status` when checking current legal agreement compliance.
+
+### 35.3 WebSocket, Middleware & Health Checks
+
+* **WebSocket Hardening**: `TrustedWebSocketOriginMiddleware` (`backend/config/asgi.py`) closes untrusted cross-site WebSocket origins (`4003`), single-use WS tickets are redeemed atomically via `cache.add(f'ws_ticket_used_{nonce}', 1, timeout=65)` in `backend/chat/middleware.py`, incoming frames are capped at 16 KB in `backend/chat/consumers.py`, new conversations require `ACTIVE` listings or `OPEN` campus requests, and `listing_image` is derived server-side in `backend/chat/serializers.py`.
+* **Request Limits & HTTP Security Headers**: `RequestSizeAndSecurityHeadersMiddleware` (`backend/config/middleware.py`) rejects oversized JSON payloads (`MAX_JSON_BODY_BYTES`, HTTP `413 payload_too_large`) and sets `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`.
+* **Health Probes (`backend/config/health.py`)**:
+  * `GET /health/live/` (`HealthLiveView`): Lightweight process liveness check (`200`).
+  * `GET /health/ready/` (`HealthReadyView`): Verifies PostgreSQL (`SELECT 1`) and cache roundtrip (`200` or sanitized `503`).
+
+### 35.4 Production Environment, Deployment Checks & Maintenance
+
+* Configure non-wildcard `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, HTTPS `FRONTEND_URL`, `CACHE_BACKEND=redis` (with Redis URL & `sasta_olx` key prefix), `SESSION_COOKIE_SECURE=True`, `CSRF_COOKIE_SECURE=True`, `SECURE_SSL_REDIRECT=True`, `SECURE_HSTS_SECONDS`, `DB_SSLMODE`, `TRUSTED_PROXY_IPS` / `USE_X_FORWARDED_PROTO`, and non-empty `SECRET_KEY` when `DEBUG=False`.
+* Run Django deployment checks (`accounts.checks` rules `accounts.W001`–`W004` and `accounts.E001`–`E002`, plus `validate_production_configuration()`):
+
+```bash
+cd backend
+python manage.py check --deploy
+```
+
+* Run periodic security log retention cleanup (`--days` configurable, `--dry-run` supported):
+
+```bash
+cd backend
+python manage.py cleanup_security_logs --dry-run
+python manage.py cleanup_security_logs --days 90
+```
+
+### 35.5 Production Readiness Checklist
+
+* [ ] Production `.env` sets `DEBUG=False`, a strong random `SECRET_KEY`, explicit `ALLOWED_HOSTS`, HTTPS `FRONTEND_URL`, and explicit `CORS_ALLOWED_ORIGINS` / `CSRF_TRUSTED_ORIGINS`.
+* [ ] HTTPS TLS termination is active with `SESSION_COOKIE_SECURE=True`, `CSRF_COOKIE_SECURE=True`, `SECURE_SSL_REDIRECT=True`, and HSTS configured.
+* [ ] Shared Redis is configured (`CACHE_BACKEND=redis` and `CHANNEL_LAYERS` backed by `channels_redis`) for multi-worker throttling, WS tickets, and WebSockets.
+* [ ] PostgreSQL TLS (`DB_SSLMODE=require`), automated backups, and connection pooling (`CONN_MAX_AGE`) are enabled.
+* [ ] Media storage is switched to durable object storage (e.g., Cloudinary/S3) or persistent volume before scaling beyond a single host.
+* [ ] All migrations are applied (`python manage.py migrate`), `python manage.py check --deploy` passes cleanly, and legal copy (`LEGAL_DOCUMENTS_APPROVED=True`) + official grievance contacts are confirmed.
+* [ ] Scheduled cleanup jobs (`cleanup_security_logs`, `cleanup_notifications`, `cleanup_password_reset_logs`, `cleanup_old_contact_logs`, `flushexpiredtokens`) are scheduled.
+
+---
+
 ## Project Status
 
 The project currently uses:
 
 ```text
 Frontend:
-React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI + Paginated Marketplace & Public Seller Profiles + In-App Notification Center + Forgot Password & Reset Password Flows + Privacy Policy, Terms of Service, Global Footer & Versioned Agreement Acceptance
+React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI + Paginated Marketplace & Public Seller Profiles + In-App Notification Center + Forgot Password & Reset Password Flows + Privacy Policy, Terms of Service, Global Footer & Versioned Agreement Acceptance + Single-Flight JWT Refresh
 
 Backend:
-Django 6.1.1 + Django REST Framework (VersionedJWTAuthentication + HasAcceptedCurrentLegalAgreements + bounded Pagination + Public Seller Profiles + Notifications + Password Recovery + Legal Version Registry) + Django Channels + Daphne ASGI + Pillow 13.0.0
+Django 6.1.1 + Django REST Framework (VersionedJWTAuthentication + SimpleJWT Token Blacklist & Rotation + HasAcceptedCurrentLegalAgreements + Specialized Anti-Abuse Throttles + bounded Pagination + Public Seller Profiles + Notifications + Password Recovery + Legal Version Registry + Security Headers & Size Cap Middleware + Health Endpoints) + Django Channels + Daphne ASGI (TrustedWebSocketOriginMiddleware) + Pillow 13.0.0
 
 Database:
-PostgreSQL (Users, LegalDocumentVersions & UserAgreements + Listings, Phone Contact & Image Upload Logs + Wishlist, Campus Requests, Chat, Universities, Verified Student Challenges & Quotas)
+PostgreSQL (Users with Lower(email) uniqueness, LegalDocumentVersions & UserAgreements + Listings, Phone Contact & Image Upload Logs + Wishlist, Campus Requests, Chat, Universities, Verified Student Challenges & Quotas + SimpleJWT Outstanding/Blacklisted Tokens)
 
 Media Storage:
 Django FileSystemStorage (local dev `MEDIA_ROOT`, replaceable `STORAGES['default']`)
@@ -1259,5 +1315,5 @@ Real-Time:
 WebSockets + InMemoryChannelLayer (local) / channels_redis (production)
 
 Authentication & Access Control:
-Email/Password + Google/Firebase + Versioned Legal Agreements + Django JWT + University Email OTP Verification + Same-University Contact Reveal Enforcement + Cryptographic WS Ticket Auth
+Email/Password + Strict Google/Firebase + Versioned Legal Agreements + Django JWT (Blacklist + Rotation + auth_version) + University Email OTP Verification + Same-University Contact Reveal Enforcement + Atomic Single-Use Cryptographic WS Ticket Auth
 ```

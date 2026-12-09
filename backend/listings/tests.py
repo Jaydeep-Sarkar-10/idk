@@ -2101,6 +2101,7 @@ class ListingPaginationTests(TestCase):
         )
         return sell_items, rent_items
 
+    @override_settings(ALLOWED_HOSTS=['testserver', 'localhost', '127.0.0.1', 'marketplace.cuchd.in'])
     def test_empty_dataset_default_pages_custom_and_max_page_size(self):
         # Empty dataset returns count 0 and empty results
         empty_res = self.client.get('/api/listings/')

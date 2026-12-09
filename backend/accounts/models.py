@@ -126,6 +126,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     class Meta:
         constraints = [
             models.UniqueConstraint(
+                Lower('email'),
+                name='unique_lower_account_email',
+            ),
+            models.UniqueConstraint(
                 Lower('university_email'),
                 condition=models.Q(university_email__isnull=False),
                 name='unique_lower_university_email',

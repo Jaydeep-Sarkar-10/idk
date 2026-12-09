@@ -253,18 +253,9 @@ class ListingSerializer(serializers.ModelSerializer):
 
         try:
             with transaction.atomic():
-                locked = Listing.objects.select_for_update().get(pk=instance.pk)
-                old_name = locked.image.name if locked.image else None
-                storage = locked.image.storage
-
-                # Capture actual persisted prior state under row lock before applying validated updates
-                old_status = locked.status
-                old_listing_type = locked.listing_type
-                old_price = locked.price
-                old_rental_price = locked.rental_price
-
+                # Lock User before Listing (canonical User -> Listing order) when validating consent
                 if validated_data.get('show_phone_number') is True:
-                    locked_seller = User.objects.select_for_update().get(pk=locked.seller_id)
+                    locked_seller = User.objects.select_for_update().get(pk=instance.seller_id)
                     if (
                         not locked_seller.is_active
                         or not locked_seller.is_student_verified
@@ -278,6 +269,16 @@ class ListingSerializer(serializers.ModelSerializer):
                         raise serializers.ValidationError({
                             'show_phone_number': 'Add a mobile number to your profile to enable direct phone contact.'
                         })
+
+                locked = Listing.objects.select_for_update().get(pk=instance.pk)
+                old_name = locked.image.name if locked.image else None
+                storage = locked.image.storage
+
+                # Capture actual persisted prior state under row lock before applying validated updates
+                old_status = locked.status
+                old_listing_type = locked.listing_type
+                old_price = locked.price
+                old_rental_price = locked.rental_price
 
                 for attr, val in validated_data.items():
                     setattr(locked, attr, val)

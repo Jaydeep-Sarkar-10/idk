@@ -96,6 +96,11 @@ export default function Chat() {
           }
         }
       } catch (err) {
+        if (err?.code === 'legal_agreement_required') {
+          await refreshUser();
+          navigate('/accept-terms', { state: { from: '/chat' }, replace: true });
+          return;
+        }
         if (err?.code === 'student_verification_required') {
           await refreshUser();
           navigate('/verify-student?next=/chat', { replace: true });
@@ -221,7 +226,11 @@ export default function Chat() {
               window.dispatchEvent(new CustomEvent('sasta:chat-activity'));
             } else if (data.type === 'error') {
               console.warn('WebSocket message error:', data.error);
-              if (data.code === 'student_verification_required') {
+              if (data.code === 'legal_agreement_required') {
+                refreshUser().then(() => {
+                  navigate('/accept-terms', { state: { from: '/chat' }, replace: true });
+                });
+              } else if (data.code === 'student_verification_required') {
                 refreshUser().then(() => {
                   navigate('/verify-student?next=/chat', { replace: true });
                 });
@@ -242,7 +251,9 @@ export default function Chat() {
 
           if (event.code === 4003) {
             refreshUser().then((fresh) => {
-              if (fresh && !fresh.is_student_verified) {
+              if (fresh?.agreement_status?.requires_acceptance) {
+                navigate('/accept-terms', { state: { from: '/chat' }, replace: true });
+              } else if (fresh && !fresh.is_student_verified) {
                 navigate('/verify-student?next=/chat', { replace: true });
               }
             });
@@ -261,6 +272,11 @@ export default function Chat() {
         };
       } catch (err) {
         if (isCancelled) return;
+        if (err?.code === 'legal_agreement_required') {
+          await refreshUser();
+          navigate('/accept-terms', { state: { from: '/chat' }, replace: true });
+          return;
+        }
         if (err?.code === 'student_verification_required') {
           await refreshUser();
           navigate('/verify-student?next=/chat', { replace: true });

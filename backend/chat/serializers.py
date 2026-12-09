@@ -141,14 +141,14 @@ class CreateConversationSerializer(serializers.Serializer):
 
         if listing_id is not None:
             try:
-                listing = Listing.objects.select_related('seller').get(id=listing_id)
+                listing = Listing.objects.select_related('seller', 'seller__university').get(id=listing_id)
             except Listing.DoesNotExist:
                 raise serializers.ValidationError({'listing_id': 'The specified listing does not exist.'})
 
             if not listing.seller.is_active:
                 raise serializers.ValidationError({'listing_id': 'The seller of this listing is inactive.'})
 
-            if not listing.seller.is_student_verified:
+            if not listing.seller.is_student_verified or not listing.seller.university_id or not listing.seller.university.is_active:
                 raise serializers.ValidationError({'listing_id': 'The seller has not verified their university email.'})
 
             if other_user_id is not None and other_user_id != listing.seller_id:
@@ -163,14 +163,14 @@ class CreateConversationSerializer(serializers.Serializer):
 
         elif request_id is not None:
             try:
-                campus_req = CampusRequest.objects.select_related('user').get(id=request_id)
+                campus_req = CampusRequest.objects.select_related('user', 'user__university').get(id=request_id)
             except CampusRequest.DoesNotExist:
                 raise serializers.ValidationError({'request_id': 'The specified request does not exist.'})
 
             if not campus_req.user.is_active:
                 raise serializers.ValidationError({'request_id': 'The requester account is inactive.'})
 
-            if not campus_req.user.is_student_verified:
+            if not campus_req.user.is_student_verified or not campus_req.user.university_id or not campus_req.user.university.is_active:
                 raise serializers.ValidationError({'request_id': 'The requester has not verified their university email.'})
 
             if other_user_id is not None and other_user_id != campus_req.user_id:
@@ -191,11 +191,11 @@ class CreateConversationSerializer(serializers.Serializer):
                 raise serializers.ValidationError({'other_user_id': 'You cannot start a conversation with yourself.'})
 
             try:
-                other_user = User.objects.get(id=other_user_id, is_active=True)
+                other_user = User.objects.select_related('university').get(id=other_user_id, is_active=True)
             except User.DoesNotExist:
                 raise serializers.ValidationError({'other_user_id': 'The selected user does not exist or is inactive.'})
 
-            if not other_user.is_student_verified:
+            if not other_user.is_student_verified or not other_user.university_id or not other_user.university.is_active:
                 raise serializers.ValidationError({'other_user_id': 'The selected user has not verified their university email.'})
 
             attrs['_listing'] = None
@@ -210,7 +210,6 @@ class CreateConversationSerializer(serializers.Serializer):
         listing = validated_data['_listing']
         campus_req = validated_data['_request']
         other_user = validated_data['_other_user']
-        listing_image = validated_data.get('listing_image') or ''
 
         if listing is not None:
             existing = Conversation.objects.filter(
@@ -219,17 +218,24 @@ class CreateConversationSerializer(serializers.Serializer):
                 listing=listing
             ).first()
 
+            server_listing_image = listing.image.url if listing.image else ''
+
             if existing:
                 update_fields = []
                 if listing.title and existing.listing_title != listing.title:
                     existing.listing_title = listing.title
                     update_fields.append('listing_title')
-                if listing_image and not existing.listing_image:
-                    existing.listing_image = listing_image
+                if server_listing_image and existing.listing_image != server_listing_image:
+                    existing.listing_image = server_listing_image
                     update_fields.append('listing_image')
                 if update_fields:
                     existing.save(update_fields=update_fields)
                 return existing
+
+            if listing.status != Listing.Status.ACTIVE:
+                raise serializers.ValidationError({
+                    'listing_id': 'Cannot start a new conversation for an unavailable listing.'
+                })
 
             return Conversation.objects.create(
                 buyer=current_user,
@@ -237,7 +243,7 @@ class CreateConversationSerializer(serializers.Serializer):
                 listing=listing,
                 request=None,
                 listing_title=listing.title,
-                listing_image=listing_image
+                listing_image=server_listing_image
             )
 
         if campus_req is not None:
@@ -250,6 +256,11 @@ class CreateConversationSerializer(serializers.Serializer):
             if existing:
                 return existing
 
+            if campus_req.status != CampusRequest.Status.OPEN:
+                raise serializers.ValidationError({
+                    'request_id': 'Cannot start a new conversation for a closed or fulfilled campus request.'
+                })
+
             return Conversation.objects.create(
                 buyer=campus_req.user,
                 seller=current_user,
@@ -259,7 +270,7 @@ class CreateConversationSerializer(serializers.Serializer):
                 listing_image=''
             )
 
-        # Generic conversation without a listing or request
+        # Generic conversation without a listing or request (never stores arbitrary external image URLs)
         existing = Conversation.objects.filter(
             Q(buyer=current_user, seller=other_user) | Q(buyer=other_user, seller=current_user),
             listing__isnull=True,
@@ -268,15 +279,9 @@ class CreateConversationSerializer(serializers.Serializer):
 
         listing_title = validated_data.get('listing_title') or ''
         if existing:
-            update_fields = []
             if listing_title and not existing.listing_title:
                 existing.listing_title = listing_title
-                update_fields.append('listing_title')
-            if listing_image and not existing.listing_image:
-                existing.listing_image = listing_image
-                update_fields.append('listing_image')
-            if update_fields:
-                existing.save(update_fields=update_fields)
+                existing.save(update_fields=['listing_title'])
             return existing
 
         return Conversation.objects.create(
@@ -285,5 +290,5 @@ class CreateConversationSerializer(serializers.Serializer):
             listing=None,
             request=None,
             listing_title=listing_title,
-            listing_image=listing_image
+            listing_image=''
         )

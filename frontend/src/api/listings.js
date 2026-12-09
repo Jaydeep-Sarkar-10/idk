@@ -32,17 +32,13 @@ async function requestWithAuth(url, options = {}) {
     throw { status: 0, code: 'network_error', detail: 'Network error. Please check your connection and try again.' };
   }
 
-  // Refresh access token once on 401 if a refresh cookie is available
+  // Coordinated single-flight access token refresh on 401
   if (res.status === 401 && localStorage.getItem('access_token') && !options.signal?.aborted) {
     try {
-      const refreshed = await authAPI.refreshToken();
-      if (refreshed?.access) {
-        localStorage.setItem('access_token', refreshed.access);
-        res = await doFetch();
-      }
+      await authAPI.refreshAccessToken();
+      res = await doFetch();
     } catch {
-      localStorage.removeItem('access_token');
-      window.dispatchEvent(new CustomEvent('sasta:session-invalidated'));
+      // Session invalidation already handled by refreshAccessToken
     }
   }
 

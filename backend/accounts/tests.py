@@ -821,7 +821,11 @@ class PasswordRecoveryTests(TestCase):
         match = re.search(r'/reset-password#uid=([^&\s]+)&token=([^\s"<]+)', email_body)
         return (match.group(1), match.group(2)) if match else (None, None)
 
-    @override_settings(FRONTEND_URL='http://localhost:5173', DEBUG=True)
+    @override_settings(
+        FRONTEND_URL='http://localhost:5173',
+        DEBUG=True,
+        ALLOWED_HOSTS=['testserver', 'localhost', '127.0.0.1', 'evil-attacker.com'],
+    )
     def test_request_enumeration_protection_eligibility_origin_and_google_hardening(self):
         from accounts.models import PasswordResetRequestLog
 
@@ -1806,3 +1810,566 @@ class LegalAgreementWebSocketTests(TransactionTestCase):
                 self.assertEqual(close_frame['code'], 4003)
 
         await comm_seller.disconnect()
+
+
+class SecurityAuditHardeningTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from django.core.cache import cache
+        from django.utils import timezone
+        from rest_framework.test import APIClient
+        from accounts.agreement_service import record_user_agreements
+        from accounts.models import University
+
+        cache.clear()
+        self.User = get_user_model()
+        self.client = APIClient()
+        self.cu, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={'name': 'Chandigarh University', 'city': 'Mohali', 'state': 'Punjab', 'is_active': True},
+        )
+        self.user = self.User.objects.create_user(
+            email='audit.student@gmail.com',
+            username='audit_student',
+            password='StrongPassword123!',
+            mobile_number='9871100001',
+        )
+        self.user.university = self.cu
+        self.user.university_email = 'audit.student@cuchd.in'
+        self.user.is_student_verified = True
+        self.user.student_verified_at = timezone.now()
+        self.user.save()
+        record_user_agreements(self.user)
+
+        self.inactive_user = self.User.objects.create_user(
+            email='audit.inactive@gmail.com',
+            username='audit_inactive',
+            password='StrongPassword123!',
+            mobile_number='9871100002',
+            is_active=False,
+        )
+
+    def tearDown(self):
+        from django.core.cache import cache
+        cache.clear()
+
+    def test_login_throttling_case_insensitive_duplicate_signup_and_mass_assignment(self):
+        from django.core.cache import cache
+
+        # 1. Mass-assignment fields cannot elevate privileges via signup or /me/
+        signup_res = self.client.post(
+            '/api/accounts/signup/',
+            {
+                'username': 'MassAssignUser',
+                'email': 'Alice.Audit@Gmail.com',
+                'mobile_number': '9871100010',
+                'password': 'StrongPassword123!',
+                'confirm_password': 'StrongPassword123!',
+                'accept_terms': True,
+                'acknowledge_privacy': True,
+                'terms_version': '1.0',
+                'privacy_policy_version': '1.0',
+                'is_staff': True,
+                'is_superuser': True,
+                'is_student_verified': True,
+                'auth_version': 99,
+                'firebase_uid': 'spoofed-uid',
+            },
+            format='json',
+            REMOTE_ADDR='10.90.0.1',
+        )
+        self.assertEqual(signup_res.status_code, 201)
+        created = self.User.objects.get(username='MassAssignUser')
+        self.assertEqual(created.email, 'alice.audit@gmail.com')
+        self.assertFalse(created.is_staff)
+        self.assertFalse(created.is_superuser)
+        self.assertFalse(created.is_student_verified)
+        self.assertEqual(created.auth_version, 1)
+        self.assertIsNone(created.firebase_uid)
+
+        # Case-variant duplicate email fails cleanly with 400 (not 500 IntegrityError)
+        dup_res = self.client.post(
+            '/api/accounts/signup/',
+            {
+                'username': 'AliceVariant',
+                'email': 'ALICE.AUDIT@gmail.com',
+                'mobile_number': '9871100011',
+                'password': 'StrongPassword123!',
+                'confirm_password': 'StrongPassword123!',
+                'accept_terms': True,
+                'acknowledge_privacy': True,
+                'terms_version': '1.0',
+                'privacy_policy_version': '1.0',
+            },
+            format='json',
+            REMOTE_ADDR='10.90.0.2',
+        )
+        self.assertEqual(dup_res.status_code, 400)
+
+        # /me/ PATCH ignores privileged fields
+        self.client.force_authenticate(user=created)
+        me_patch = self.client.patch(
+            '/api/accounts/me/',
+            {'is_staff': True, 'is_student_verified': True, 'auth_version': 999},
+            format='json',
+        )
+        self.assertEqual(me_patch.status_code, 200)
+        created.refresh_from_db()
+        self.assertFalse(created.is_staff)
+        self.assertFalse(created.is_student_verified)
+        self.assertEqual(created.auth_version, 1)
+        self.client.force_authenticate(user=None)
+
+        # 2. Login brute-force throttling triggers 429 cleanly
+        cache.clear()
+        with override_settings(LOGIN_THROTTLE_RATE='3/min', LOGIN_IDENTIFIER_THROTTLE_RATE='3/min'):
+            from accounts.throttles import LoginIPThrottle, LoginIdentifierThrottle
+            LoginIPThrottle.rate = '3/min'
+            LoginIdentifierThrottle.rate = '3/min'
+            try:
+                for _ in range(3):
+                    r = self.client.post(
+                        '/api/accounts/login/',
+                        {'identifier': 'audit.student@gmail.com', 'password': 'WrongPassword!'},
+                        format='json',
+                        REMOTE_ADDR='10.90.0.50',
+                    )
+                    self.assertEqual(r.status_code, 401)
+                throttled = self.client.post(
+                    '/api/accounts/login/',
+                    {'identifier': 'audit.student@gmail.com', 'password': 'WrongPassword!'},
+                    format='json',
+                    REMOTE_ADDR='10.90.0.50',
+                )
+                self.assertEqual(throttled.status_code, 429)
+                self.assertIn('Retry-After', throttled)
+            finally:
+                LoginIPThrottle.rate = None
+                LoginIdentifierThrottle.rate = None
+
+    def test_google_strict_claims_inactive_no_mutation_and_uid_conflict(self):
+        with patch('accounts.views.verify_firebase_token') as mock_vf:
+            # 1. Missing sign_in_provider claim -> 401
+            mock_vf.return_value = {
+                'uid': 'uid-no-prov',
+                'email': 'noprov@gmail.com',
+                'email_verified': True,
+            }
+            self.assertEqual(
+                self.client.post('/api/accounts/google/', {'id_token': 't1'}, format='json').status_code,
+                401,
+            )
+
+            # 2. Non-google provider -> 401
+            mock_vf.return_value = {
+                'uid': 'uid-phone-prov',
+                'email': 'phoneprov@gmail.com',
+                'email_verified': True,
+                'firebase': {'sign_in_provider': 'password'},
+            }
+            self.assertEqual(
+                self.client.post('/api/accounts/google/', {'id_token': 't2'}, format='json').status_code,
+                401,
+            )
+
+            # 3. Omitted email_verified claim -> 401
+            mock_vf.return_value = {
+                'uid': 'uid-no-ev',
+                'email': 'noev@gmail.com',
+                'firebase': {'sign_in_provider': 'google.com'},
+            }
+            self.assertEqual(
+                self.client.post('/api/accounts/google/', {'id_token': 't3'}, format='json').status_code,
+                401,
+            )
+
+            # 4. Inactive account email match -> 401 and MUST NOT set firebase_uid
+            mock_vf.return_value = {
+                'uid': 'uid-inactive-target',
+                'email': 'audit.inactive@gmail.com',
+                'email_verified': True,
+                'firebase': {'sign_in_provider': 'google.com'},
+            }
+            self.assertEqual(
+                self.client.post('/api/accounts/google/', {'id_token': 't4'}, format='json').status_code,
+                401,
+            )
+            self.inactive_user.refresh_from_db()
+            self.assertIsNone(self.inactive_user.firebase_uid)
+
+            # 5. Refuse overwriting established different firebase_uid
+            self.user.firebase_uid = 'established-google-uid'
+            self.user.save(update_fields=['firebase_uid'])
+            mock_vf.return_value = {
+                'uid': 'different-attacker-uid',
+                'email': 'audit.student@gmail.com',
+                'email_verified': True,
+                'firebase': {'sign_in_provider': 'google.com'},
+            }
+            conflict = self.client.post('/api/accounts/google/', {'id_token': 't5'}, format='json')
+            self.assertEqual(conflict.status_code, 403)
+            self.assertEqual(conflict.json().get('code'), 'firebase_uid_mismatch')
+            self.user.refresh_from_db()
+            self.assertEqual(self.user.firebase_uid, 'established-google-uid')
+
+    def test_refresh_rotation_blacklist_logout_revocation_and_origin_guard(self):
+        login_res = self.client.post(
+            '/api/accounts/login/',
+            {'identifier': 'audit.student@gmail.com', 'password': 'StrongPassword123!'},
+            format='json',
+            REMOTE_ADDR='10.91.0.1',
+        )
+        self.assertEqual(login_res.status_code, 200)
+        old_refresh = login_res.cookies['refresh_token'].value
+        access_1 = login_res.json()['access']
+
+        # Untrusted cross-site Origin rejected with 403 on refresh & logout
+        self.client.cookies['refresh_token'] = old_refresh
+        bad_origin_res = self.client.post(
+            '/api/accounts/token/refresh/',
+            {},
+            format='json',
+            HTTP_ORIGIN='https://evil.example',
+        )
+        self.assertEqual(bad_origin_res.status_code, 403)
+        self.assertEqual(bad_origin_res.json().get('code'), 'untrusted_origin')
+
+        # Valid refresh rotates token and blacklists old_refresh
+        ok_refresh = self.client.post(
+            '/api/accounts/token/refresh/',
+            {},
+            format='json',
+            HTTP_ORIGIN='http://localhost:5173',
+        )
+        self.assertEqual(ok_refresh.status_code, 200)
+        rotated_refresh = ok_refresh.cookies['refresh_token'].value
+        self.assertNotEqual(rotated_refresh, old_refresh)
+
+        # Replay of old_refresh MUST fail with 401
+        self.client.cookies['refresh_token'] = old_refresh
+        replay_res = self.client.post('/api/accounts/token/refresh/', {}, format='json')
+        self.assertEqual(replay_res.status_code, 401)
+
+        # Logout with rotated_refresh blacklists rotated_refresh
+        self.client.cookies['refresh_token'] = rotated_refresh
+        logout_res = self.client.post(
+            '/api/accounts/logout/',
+            {},
+            format='json',
+            HTTP_AUTHORIZATION=f'Bearer {access_1}',
+            HTTP_ORIGIN='http://localhost:5173',
+        )
+        self.assertEqual(logout_res.status_code, 200)
+
+        self.client.cookies['refresh_token'] = rotated_refresh
+        after_logout = self.client.post('/api/accounts/token/refresh/', {}, format='json')
+        self.assertEqual(after_logout.status_code, 401)
+
+    def test_university_deactivation_and_legal_draft_to_approved_transition(self):
+        from accounts.agreement_service import get_user_agreement_status, has_accepted_current_legal_agreements
+
+        # Deactivating user's university immediately blocks IsVerifiedStudent endpoints
+        self.client.force_authenticate(user=self.user)
+        self.cu.is_active = False
+        self.cu.save(update_fields=['is_active'])
+        try:
+            blocked_sell = self.client.post(
+                '/api/listings/',
+                {
+                    'title': 'Blocked Uni Item',
+                    'description': 'Desc',
+                    'category': 'Miscellaneous',
+                    'listing_type': 'SELL',
+                    'price': '100.00',
+                },
+                format='json',
+            )
+            self.assertEqual(blocked_sell.status_code, 403)
+            self.assertEqual(blocked_sell.json().get('code'), 'student_verification_required')
+        finally:
+            self.cu.is_active = True
+            self.cu.save(update_fields=['is_active'])
+
+        # Accepting DRAFT v1.0 must NOT satisfy LEGAL_DOCUMENTS_APPROVED=True without matching approved hash/status
+        self.assertTrue(has_accepted_current_legal_agreements(self.user))
+        with override_settings(LEGAL_DOCUMENTS_APPROVED=True):
+            self.assertFalse(has_accepted_current_legal_agreements(self.user))
+            self.assertTrue(get_user_agreement_status(self.user)['requires_acceptance'])
+
+    def test_health_endpoints_body_size_cap_production_fail_fast_and_cleanup(self):
+        from datetime import timedelta
+        from io import StringIO
+        from django.core.exceptions import ImproperlyConfigured
+        from django.core.management import call_command
+        from django.utils import timezone
+        from accounts.checks import validate_production_configuration
+        from accounts.models import VerificationAttemptLog
+        from listings.models import ContactAttemptLog, ContactRevealLog, ImageUploadAttemptLog, Listing
+
+        # 1. Health endpoints & defensive response headers
+        live = self.client.get('/health/live/')
+        self.assertEqual(live.status_code, 200)
+        self.assertEqual(live.json(), {'status': 'ok'})
+        self.assertEqual(live['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(live['Referrer-Policy'], 'strict-origin-when-cross-origin')
+
+        ready = self.client.get('/health/ready/')
+        self.assertEqual(ready.status_code, 200)
+        self.assertEqual(ready.json(), {'status': 'ready'})
+
+        # 2. RequestSizeAndSecurityHeadersMiddleware caps oversized JSON
+        with override_settings(MAX_JSON_BODY_BYTES=256):
+            oversized = self.client.post(
+                '/api/accounts/login/',
+                {'identifier': 'a@b.com', 'password': 'x' * 500},
+                format='json',
+            )
+            self.assertEqual(oversized.status_code, 413)
+            self.assertEqual(oversized.json().get('code'), 'payload_too_large')
+
+        # 3. Production fail-fast validation rejects weak key or wildcard host
+        with override_settings(DEBUG=False, SECRET_KEY='django-insecure-weak', ALLOWED_HOSTS=['*']):
+            with self.assertRaises(ImproperlyConfigured):
+                validate_production_configuration()
+
+        # 4. ContactRevealLog preserves distinct-seller count on Listing delete + cleanup_security_logs respects retention
+        listing = Listing.objects.create(
+            seller=self.user,
+            title='Cleanup Test Item',
+            description='Desc',
+            category='Miscellaneous',
+            listing_type='SELL',
+            price='150.00',
+        )
+        old_time = timezone.now() - timedelta(days=100)
+        v_old = VerificationAttemptLog.objects.create(user=self.user, ip_address='127.0.0.1')
+        VerificationAttemptLog.objects.filter(pk=v_old.pk).update(created_at=old_time)
+        v_new = VerificationAttemptLog.objects.create(user=self.user, ip_address='127.0.0.1')
+
+        c_rev = ContactRevealLog.objects.create(viewer=self.user, seller=self.inactive_user, listing=listing)
+        ContactRevealLog.objects.filter(pk=c_rev.pk).update(created_at=old_time)
+        listing.delete()
+        c_rev.refresh_from_db()
+        self.assertIsNone(c_rev.listing_id)
+
+        c_att = ContactAttemptLog.objects.create(viewer=self.user, request_ip='127.0.0.1')
+        ContactAttemptLog.objects.filter(pk=c_att.pk).update(created_at=old_time)
+        i_log = ImageUploadAttemptLog.objects.create(user=self.user, request_ip='127.0.0.1')
+        ImageUploadAttemptLog.objects.filter(pk=i_log.pk).update(created_at=old_time)
+
+        dry_out = StringIO()
+        call_command('cleanup_security_logs', '--days', '90', '--dry-run', stdout=dry_out)
+        self.assertEqual(VerificationAttemptLog.objects.count(), 2)
+
+        real_out = StringIO()
+        call_command('cleanup_security_logs', '--days', '90', stdout=real_out)
+        self.assertEqual(list(VerificationAttemptLog.objects.values_list('pk', flat=True)), [v_new.pk])
+        self.assertEqual(ContactRevealLog.objects.count(), 0)
+        self.assertEqual(ContactAttemptLog.objects.count(), 0)
+        self.assertEqual(ImageUploadAttemptLog.objects.count(), 0)
+
+
+class SecurityWebSocketAndConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from django.core.cache import cache
+        from django.utils import timezone
+        from accounts.agreement_service import record_user_agreements
+        from accounts.models import University
+        from chat.models import Conversation
+        from listings.models import Listing
+
+        cache.clear()
+        self.User = get_user_model()
+        self.cu, _ = University.objects.get_or_create(
+            slug='chandigarh-university',
+            defaults={'name': 'Chandigarh University', 'city': 'Mohali', 'state': 'Punjab', 'is_active': True},
+        )
+        self.seller = self.User.objects.create_user(
+            email='secconc.seller@gmail.com',
+            username='secconc_seller',
+            password='StrongPassword123!',
+            mobile_number='9860000001',
+        )
+        self.seller.university = self.cu
+        self.seller.university_email = 'secconcseller@cuchd.in'
+        self.seller.is_student_verified = True
+        self.seller.student_verified_at = timezone.now()
+        self.seller.save()
+        record_user_agreements(self.seller)
+
+        self.buyer1 = self.User.objects.create_user(
+            email='secconc.buyer1@gmail.com',
+            username='secconc_buyer1',
+            password='StrongPassword123!',
+            mobile_number='9860000002',
+        )
+        self.buyer1.university = self.cu
+        self.buyer1.university_email = 'secconcbuyer1@cuchd.in'
+        self.buyer1.is_student_verified = True
+        self.buyer1.student_verified_at = timezone.now()
+        self.buyer1.save()
+        record_user_agreements(self.buyer1)
+
+        self.buyer2 = self.User.objects.create_user(
+            email='secconc.buyer2@gmail.com',
+            username='secconc_buyer2',
+            password='StrongPassword123!',
+            mobile_number='9860000003',
+        )
+        self.buyer2.university = self.cu
+        self.buyer2.university_email = 'secconcbuyer2@cuchd.in'
+        self.buyer2.is_student_verified = True
+        self.buyer2.student_verified_at = timezone.now()
+        self.buyer2.save()
+        record_user_agreements(self.buyer2)
+
+        self.listing = Listing.objects.create(
+            seller=self.seller,
+            title='Security Audit Laptop Stand',
+            description='Desk stand',
+            category='Electronics & Gadgets',
+            listing_type=Listing.ListingType.SELL,
+            price='700.00',
+            show_phone_number=True,
+        )
+        self.sold_listing = Listing.objects.create(
+            seller=self.seller,
+            title='Already Sold Book',
+            description='Book',
+            category='Books & Study Materials',
+            listing_type=Listing.ListingType.SELL,
+            price='200.00',
+            status=Listing.Status.SOLD,
+        )
+        self.conv = Conversation.objects.create(
+            buyer=self.buyer1,
+            seller=self.seller,
+            listing=self.listing,
+            listing_title=self.listing.title,
+        )
+
+    async def test_ws_origin_rejection_and_atomic_concurrent_ticket_redemption(self):
+        import asyncio
+        from asgiref.sync import sync_to_async
+        from channels.testing import WebsocketCommunicator
+        from rest_framework.test import APIClient
+        from config.asgi import application
+
+        def get_ticket(u):
+            c = APIClient()
+            c.force_authenticate(user=u)
+            res = c.post('/api/chat/ws-ticket/')
+            self.assertEqual(res.status_code, 200)
+            return res.json()['ticket']
+
+        # 1. Untrusted WebSocket Origin rejected before handshake accept
+        t_origin = await sync_to_async(get_ticket)(self.buyer1)
+        comm_evil = WebsocketCommunicator(
+            application,
+            f'/ws/chat/{self.conv.id}/?ticket={t_origin}',
+            headers=[(b'origin', b'https://evil.example')],
+        )
+        ok_evil, close_evil = await comm_evil.connect()
+        self.assertFalse(ok_evil)
+        self.assertEqual(close_evil, 4003)
+
+        # 2. Concurrent redemption of the exact same ticket succeeds AT MOST once
+        shared_ticket = await sync_to_async(get_ticket)(self.buyer1)
+        comm_a = WebsocketCommunicator(
+            application,
+            f'/ws/chat/{self.conv.id}/?ticket={shared_ticket}',
+            headers=[(b'origin', b'http://localhost:5173')],
+        )
+        comm_b = WebsocketCommunicator(
+            application,
+            f'/ws/chat/{self.conv.id}/?ticket={shared_ticket}',
+            headers=[(b'origin', b'http://localhost:5173')],
+        )
+        res_a, res_b = await asyncio.gather(comm_a.connect(), comm_b.connect())
+        success_count = int(bool(res_a[0])) + int(bool(res_b[0]))
+        self.assertEqual(success_count, 1)
+        if res_a[0]:
+            await comm_a.disconnect()
+        if res_b[0]:
+            await comm_b.disconnect()
+
+        # 3. Conversation creation rejects SOLD listing & strips external listing_image URL
+        def check_chat_create():
+            c = APIClient()
+            c.force_authenticate(user=self.buyer2)
+            sold_res = c.post(
+                '/api/chat/conversations/',
+                {'listing_id': self.sold_listing.id},
+                format='json',
+            )
+            self.assertEqual(sold_res.status_code, 400)
+            ext_res = c.post(
+                '/api/chat/conversations/',
+                {
+                    'listing_id': self.listing.id,
+                    'listing_image': 'https://evil-tracker.example/pixel.png',
+                },
+                format='json',
+            )
+            self.assertEqual(ext_res.status_code, 201)
+            self.assertIsNone(ext_res.json()['listing_image'])
+
+        await sync_to_async(check_chat_create)()
+
+    def test_concurrent_ip_quota_and_deadlock_free_mobile_vs_contact_updates(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from django.db import connections
+        from rest_framework.test import APIClient
+        from listings.contact_service import ContactAccessError, ContactRateLimitError, reveal_listing_phone
+
+        # 1. Per-IP quota strictly enforced across TWO concurrent distinct buyers sharing same IP
+        with override_settings(CONTACT_REVEAL_MAX_PER_IP_DAY=1, CONTACT_REVEAL_MAX_PER_MINUTE=10):
+            def do_reveal(buyer):
+                connections.close_all()
+                try:
+                    reveal_listing_phone(buyer, self.listing.id, client_ip='10.95.0.77')
+                    return 'ok'
+                except ContactRateLimitError:
+                    return 'rate_limited'
+                finally:
+                    connections.close_all()
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                outcomes = list(pool.map(do_reveal, [self.buyer1, self.buyer2]))
+            self.assertEqual(sorted(outcomes), ['ok', 'rate_limited'])
+
+        # 2. Canonical User -> Listing lock ordering prevents deadlock between mobile update & contact reveal
+        def update_mobile(_idx):
+            connections.close_all()
+            try:
+                c = APIClient()
+                c.force_authenticate(user=self.seller)
+                r = c.patch('/api/accounts/me/', {'mobile_number': '9860000099'}, format='json')
+                return r.status_code
+            finally:
+                connections.close_all()
+
+        def attempt_reveal(_idx):
+            connections.close_all()
+            try:
+                reveal_listing_phone(self.buyer1, self.listing.id, client_ip='10.95.0.88')
+                return 'revealed'
+            except ContactAccessError as exc:
+                return exc.code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            f_upd = pool.submit(update_mobile, 0)
+            f_rev = pool.submit(attempt_reveal, 1)
+            f_upd2 = pool.submit(update_mobile, 2)
+            upd_code = f_upd.result(timeout=15)
+            rev_code = f_rev.result(timeout=15)
+            upd2_code = f_upd2.result(timeout=15)
+
+        self.assertEqual(upd_code, 200)
+        self.assertEqual(upd2_code, 200)
+        self.assertIn(rev_code, ('revealed', 'contact_not_available'))
+        self.listing.refresh_from_db()
+        self.assertFalse(self.listing.show_phone_number)

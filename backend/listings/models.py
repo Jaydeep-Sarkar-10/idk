@@ -152,7 +152,9 @@ class ContactRevealLog(models.Model):
     )
     listing = models.ForeignKey(
         Listing,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name='contact_reveal_logs',
     )
     created_at = models.DateTimeField(auto_now_add=True)

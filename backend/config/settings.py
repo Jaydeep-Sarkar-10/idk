@@ -29,7 +29,12 @@ SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-q--3rouwvgw114$24m=)7
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DEBUG', 'True').lower() in ('true', '1', 'yes')
 
-ALLOWED_HOSTS = [h.strip() for h in os.environ.get('ALLOWED_HOSTS', 'localhost,127.0.0.1,*').split(',') if h.strip()]
+_default_allowed_hosts = 'localhost,127.0.0.1' if DEBUG else ''
+ALLOWED_HOSTS = [
+    h.strip()
+    for h in os.environ.get('ALLOWED_HOSTS', _default_allowed_hosts).split(',')
+    if h.strip()
+]
 
 
 # Application definition
@@ -42,10 +47,11 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    
+
     # Third party
     'rest_framework',
     'rest_framework_simplejwt',
+    'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
     'channels',
 
@@ -60,6 +66,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'corsheaders.middleware.CorsMiddleware',
+    'config.middleware.RequestSizeAndSecurityHeadersMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -88,19 +95,37 @@ TEMPLATES = [
 WSGI_APPLICATION = 'config.wsgi.application'
 ASGI_APPLICATION = 'config.asgi.application'
 
-# Cache backend (LocMemCache by default for local development, Redis cache in production)
-CACHES = {
-    'default': {
-        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
-        'LOCATION': 'sasta-olx-cache',
-    }
-}
-
-# Real-time Channel Layer Configuration
-# InMemoryChannelLayer for single-process local MVP; Redis for multi-worker production.
+# Real-time Channel Layer & Shared Cache Configuration
+# LocMemCache + InMemoryChannelLayer for single-process local dev; Redis for multi-worker production.
 CHANNEL_LAYER_BACKEND = os.environ.get('CHANNEL_LAYER_BACKEND', 'memory').lower()
+REDIS_URL = os.environ.get('REDIS_URL', 'redis://localhost:6379/0').strip()
+CACHE_BACKEND = os.environ.get(
+    'CACHE_BACKEND',
+    'redis' if CHANNEL_LAYER_BACKEND == 'redis' else 'memory',
+).lower()
+ALLOW_LOCMEM_CACHE_IN_PROD = os.environ.get('ALLOW_LOCMEM_CACHE_IN_PROD', 'False').lower() in ('true', '1', 'yes')
+
+if CACHE_BACKEND == 'redis':
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': REDIS_URL,
+            'KEY_PREFIX': 'sasta_olx',
+            'OPTIONS': {
+                'socket_connect_timeout': 2,
+                'socket_timeout': 2,
+            },
+        }
+    }
+else:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'sasta-olx-cache',
+        }
+    }
+
 if CHANNEL_LAYER_BACKEND == 'redis':
-    REDIS_URL = os.environ.get('REDIS_URL', 'redis://localhost:6379/0')
     CHANNEL_LAYERS = {
         'default': {
             'BACKEND': 'channels_redis.core.RedisChannelLayer',
@@ -120,7 +145,10 @@ else:
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-import os
+_db_options = {'connect_timeout': int(os.environ.get('DB_CONNECT_TIMEOUT', '10'))}
+_db_sslmode = os.environ.get('DB_SSLMODE', '').strip()
+if _db_sslmode:
+    _db_options['sslmode'] = _db_sslmode
 
 DATABASES = {
     'default': {
@@ -130,6 +158,8 @@ DATABASES = {
         'PASSWORD': os.environ.get('DB_PASSWORD'),
         'HOST': os.environ.get('DB_HOST', 'localhost'),
         'PORT': os.environ.get('DB_PORT', '5432'),
+        'CONN_MAX_AGE': int(os.environ.get('DB_CONN_MAX_AGE', '60')),
+        'OPTIONS': _db_options,
     }
 }
 
@@ -303,10 +333,52 @@ PLATFORM_CONTACT_ADDRESS = os.environ.get('PLATFORM_CONTACT_ADDRESS', '').strip(
 
 AUTH_USER_MODEL = 'accounts.User'
 
-CORS_ALLOWED_ORIGINS = [
+_raw_cors_origins = os.environ.get(
+    'CORS_ALLOWED_ORIGINS',
     os.environ.get('FRONTEND_ORIGIN', 'http://localhost:5173'),
-]
+)
+CORS_ALLOWED_ORIGINS = [o.strip().rstrip('/') for o in _raw_cors_origins.split(',') if o.strip()]
 CORS_ALLOW_CREDENTIALS = True
+
+_raw_csrf_origins = os.environ.get('CSRF_TRUSTED_ORIGINS', '')
+CSRF_TRUSTED_ORIGINS = (
+    [o.strip().rstrip('/') for o in _raw_csrf_origins.split(',') if o.strip()]
+    if _raw_csrf_origins.strip()
+    else list(CORS_ALLOWED_ORIGINS)
+)
+
+# HTTP, Cookie & Reverse-Proxy Security Settings
+MAX_JSON_BODY_BYTES = int(os.environ.get('MAX_JSON_BODY_BYTES', str(1024 * 1024)))
+USE_X_FORWARDED_PROTO = os.environ.get('USE_X_FORWARDED_PROTO', 'False').lower() in ('true', '1', 'yes')
+if USE_X_FORWARDED_PROTO:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SAMESITE = 'Lax'
+X_FRAME_OPTIONS = 'DENY'
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
+SECURE_SSL_REDIRECT = os.environ.get('SECURE_SSL_REDIRECT', 'False' if DEBUG else 'True').lower() in ('true', '1', 'yes')
+SECURE_HSTS_SECONDS = int(os.environ.get('SECURE_HSTS_SECONDS', '0' if DEBUG else '31536000'))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = os.environ.get('SECURE_HSTS_INCLUDE_SUBDOMAINS', 'False').lower() in ('true', '1', 'yes')
+SECURE_HSTS_PRELOAD = os.environ.get('SECURE_HSTS_PRELOAD', 'False').lower() in ('true', '1', 'yes')
+
+# Security Log Retention & Endpoint Throttle Rates
+STUDENT_VERIFICATION_LOG_RETENTION_DAYS = int(os.environ.get('STUDENT_VERIFICATION_LOG_RETENTION_DAYS', '90'))
+IMAGE_UPLOAD_LOG_RETENTION_DAYS = int(os.environ.get('IMAGE_UPLOAD_LOG_RETENTION_DAYS', '90'))
+
+LOGIN_THROTTLE_RATE = os.environ.get('LOGIN_THROTTLE_RATE', '20/min')
+LOGIN_IDENTIFIER_THROTTLE_RATE = os.environ.get('LOGIN_IDENTIFIER_THROTTLE_RATE', '15/min')
+SIGNUP_THROTTLE_RATE = os.environ.get('SIGNUP_THROTTLE_RATE', '10/hour')
+GOOGLE_AUTH_THROTTLE_RATE = os.environ.get('GOOGLE_AUTH_THROTTLE_RATE', '20/min')
+TOKEN_REFRESH_THROTTLE_RATE = os.environ.get('TOKEN_REFRESH_THROTTLE_RATE', '30/min')
+WS_TICKET_THROTTLE_RATE = os.environ.get('WS_TICKET_THROTTLE_RATE', '30/min')
+CONVERSATION_CREATE_THROTTLE_RATE = os.environ.get('CONVERSATION_CREATE_THROTTLE_RATE', '20/hour')
+LISTING_CREATE_THROTTLE_RATE = os.environ.get('LISTING_CREATE_THROTTLE_RATE', '20/hour')
+REQUEST_CREATE_THROTTLE_RATE = os.environ.get('REQUEST_CREATE_THROTTLE_RATE', '20/hour')
+LEGAL_ACCEPT_THROTTLE_RATE = os.environ.get('LEGAL_ACCEPT_THROTTLE_RATE', '20/min')
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
@@ -314,6 +386,16 @@ REST_FRAMEWORK = {
     ),
     'DEFAULT_THROTTLE_RATES': {
         'wishlist': WISHLIST_THROTTLE_RATE,
+        'login': LOGIN_THROTTLE_RATE,
+        'login_identifier': LOGIN_IDENTIFIER_THROTTLE_RATE,
+        'signup': SIGNUP_THROTTLE_RATE,
+        'google_auth': GOOGLE_AUTH_THROTTLE_RATE,
+        'token_refresh': TOKEN_REFRESH_THROTTLE_RATE,
+        'ws_ticket': WS_TICKET_THROTTLE_RATE,
+        'conversation_create': CONVERSATION_CREATE_THROTTLE_RATE,
+        'listing_create': LISTING_CREATE_THROTTLE_RATE,
+        'request_create': REQUEST_CREATE_THROTTLE_RATE,
+        'legal_accept': LEGAL_ACCEPT_THROTTLE_RATE,
     },
 }
 
@@ -323,8 +405,31 @@ SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'ROTATE_REFRESH_TOKENS': True,
-    'BLACKLIST_AFTER_ROTATION': False,
+    'BLACKLIST_AFTER_ROTATION': True,
     'AUTH_HEADER_TYPES': ('Bearer',),
     'AUTH_TOKEN_CLASSES': ('rest_framework_simplejwt.tokens.AccessToken',),
+}
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'sanitized': {
+            'format': '%(asctime)s [%(levelname)s] %(name)s: %(message)s',
+        },
+    },
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'sanitized',
+        },
+    },
+    'loggers': {
+        'django.security': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
+        'accounts': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
+        'listings': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
+        'chat': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
+        'notifications': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
+    },
 }
 

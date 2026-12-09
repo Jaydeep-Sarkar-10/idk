@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
 
+from accounts.models import VerificationQuotaLock
 from .models import ContactAttemptLog, ContactRevealLog, Listing
 
 User = get_user_model()
@@ -160,6 +161,8 @@ def reveal_listing_phone(user, listing_id, client_ip=None):
             raise ContactRateLimitError(retry_after=3600)
 
         if client_ip:
+            VerificationQuotaLock.objects.get_or_create(key=f'contact_ip:{client_ip}')
+            VerificationQuotaLock.objects.select_for_update().get(key=f'contact_ip:{client_ip}')
             if ContactAttemptLog.objects.filter(
                 request_ip=client_ip,
                 created_at__gte=day_ago,
@@ -172,9 +175,29 @@ def reveal_listing_phone(user, listing_id, client_ip=None):
             was_disclosed=False,
         )
 
-    # Phase 2: Lock listing and buyer/seller User rows deterministically to prevent
-    # races with consent revocation, mobile number change, or verification revocation.
+    # Phase 2: Acquire row locks strictly in canonical User (sorted by pk) -> Listing order
+    # so concurrent mobile-number updates (User -> Listing) never deadlock with phone reveals.
     with transaction.atomic():
+        seller_id = (
+            Listing.objects.filter(pk=listing_id)
+            .values_list('seller_id', flat=True)
+            .first()
+        )
+        if seller_id is None:
+            raise ContactAccessError(
+                'Listing not found.',
+                code='listing_not_found',
+                status_code=404,
+            )
+
+        lock_user_ids = sorted({user.pk, seller_id})
+        locked_users = {
+            u.pk: u
+            for u in User.objects
+            .filter(pk__in=lock_user_ids)
+            .order_by('pk')
+            .select_for_update()
+        }
         try:
             locked_listing = Listing.objects.select_for_update().get(pk=listing_id)
         except Listing.DoesNotExist:
@@ -184,14 +207,6 @@ def reveal_listing_phone(user, listing_id, client_ip=None):
                 status_code=404,
             )
 
-        lock_user_ids = sorted({user.pk, locked_listing.seller_id})
-        locked_users = {
-            u.pk: u
-            for u in User.objects
-            .filter(pk__in=lock_user_ids)
-            .order_by('pk')
-            .select_for_update()
-        }
         buyer = locked_users.get(user.pk)
         seller = locked_users.get(locked_listing.seller_id)
 

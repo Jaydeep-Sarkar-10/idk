@@ -5,7 +5,7 @@ from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 import re
 
@@ -204,7 +204,10 @@ class SignupSerializer(serializers.ModelSerializer):
         )
 
     def validate_email(self, value):
-        return value.lower()
+        cleaned = (value or '').strip().lower()
+        if User.objects.filter(email__iexact=cleaned).exists():
+            raise serializers.ValidationError('An account with this email address already exists.')
+        return cleaned
 
     def validate_mobile_number(self, value):
         # Allow +91 and 10 digits, or just 10 digits
@@ -233,15 +236,20 @@ class SignupSerializer(serializers.ModelSerializer):
         validated_data.pop('terms_version', None)
         validated_data.pop('privacy_policy_version', None)
 
-        with transaction.atomic():
-            user = User.objects.create_user(
-                email=validated_data['email'],
-                username=validated_data['username'],
-                mobile_number=validated_data['mobile_number'],
-                password=validated_data['password']
-            )
-            record_user_agreements(user)
-        return user
+        try:
+            with transaction.atomic():
+                user = User.objects.create_user(
+                    email=validated_data['email'],
+                    username=validated_data['username'],
+                    mobile_number=validated_data['mobile_number'],
+                    password=validated_data['password']
+                )
+                record_user_agreements(user)
+            return user
+        except IntegrityError:
+            raise serializers.ValidationError({
+                'detail': 'An account with that email, username, or mobile number already exists.'
+            })
 
 
 class LegalAcceptSerializer(serializers.Serializer):

@@ -60,10 +60,19 @@ class ListingPagination(PageNumberPagination):
         return min(parsed, self.max_page_size)
 
 
+class ListingCreateThrottle(UserRateThrottle):
+    scope = 'listing_create'
+
+
 class ListingListCreateView(generics.ListCreateAPIView):
     serializer_class = ListingSerializer
     pagination_class = ListingPagination
     parser_classes = (JSONParser, MultiPartParser, FormParser)
+
+    def get_throttles(self):
+        if self.request.method == 'POST':
+            return [ListingCreateThrottle()]
+        return []
 
     def get_permissions(self):
         if self.request.method == 'POST':

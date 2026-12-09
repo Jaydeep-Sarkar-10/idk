@@ -63,7 +63,19 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 self.channel_name
             )
 
+    async def receive(self, text_data=None, bytes_data=None, **kwargs):
+        if bytes_data is not None:
+            await self.send_json({'type': 'error', 'error': 'Binary WebSocket messages are not supported.'})
+            return
+        if text_data is not None and len(text_data.encode('utf-8')) > 16384:
+            await self.send_json({'type': 'error', 'error': 'Incoming payload exceeds maximum allowed size.'})
+            return
+        await super().receive(text_data=text_data, bytes_data=bytes_data, **kwargs)
+
     async def receive_json(self, content):
+        if not isinstance(content, dict):
+            await self.send_json({'type': 'error', 'error': 'Invalid message payload format.'})
+            return
         if not self.user or not self.user.is_authenticated:
             await self.send_json({'type': 'error', 'error': 'Unauthorized'})
             await self.close(code=4001)
@@ -178,6 +190,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             id=user_id,
             is_active=True,
             is_student_verified=True,
+            university__is_active=True,
             auth_version=expected_auth_version,
         ).first()
         return bool(user and has_accepted_current_legal_agreements(user))
@@ -189,6 +202,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 'id': user_id,
                 'is_active': True,
                 'is_student_verified': True,
+                'university__is_active': True,
             }
             if expected_auth_version is not None:
                 filters['auth_version'] = expected_auth_version
@@ -203,14 +217,14 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     @database_sync_to_async
     def _save_message(self, conversation_id, user_id, content, expected_auth_version=None):
         try:
-            user = User.objects.filter(id=user_id, is_active=True).first()
+            user = User.objects.select_related('university').filter(id=user_id, is_active=True).first()
             if not user:
                 return 'session_revoked', None
             if expected_auth_version is not None and user.auth_version != expected_auth_version:
                 return 'session_revoked', None
             if not has_accepted_current_legal_agreements(user):
                 return 'legal_agreement_required', None
-            if not user.is_student_verified:
+            if not user.is_student_verified or not user.university_id or not user.university.is_active:
                 return 'not_verified', None
 
             with transaction.atomic():

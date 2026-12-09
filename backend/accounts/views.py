@@ -1,4 +1,6 @@
+import logging
 from datetime import timedelta
+from urllib.parse import urlparse
 
 from rest_framework import status, generics, permissions
 from rest_framework.exceptions import NotFound, ValidationError
@@ -9,7 +11,7 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.views import TokenRefreshView
 from django.contrib.auth import authenticate, get_user_model
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 from listings.models import Listing
@@ -22,6 +24,14 @@ from .agreement_service import (
 from .legal_documents import get_current_versions
 from .models import StudentVerificationChallenge, University
 from .permissions import HasAcceptedCurrentLegalAgreements
+from .throttles import (
+    GoogleAuthIPThrottle,
+    LegalAcceptRateThrottle,
+    LoginIPThrottle,
+    LoginIdentifierThrottle,
+    SignupIPThrottle,
+    TokenRefreshIPThrottle,
+)
 from .serializers import (
     LegalAcceptSerializer,
     PasswordResetConfirmSerializer,
@@ -52,7 +62,61 @@ from .verification_service import (
     verify_student_otp,
 )
 
+logger = logging.getLogger(__name__)
 User = get_user_model()
+
+
+def _set_no_store(response):
+    response['Cache-Control'] = 'private, no-store'
+    response['Pragma'] = 'no-cache'
+    return response
+
+
+def _is_trusted_browser_origin(request):
+    """
+    Validates Origin/Referer headers on cookie-authenticated endpoints (refresh, logout)
+    to block cross-site cookie forgery when browser requests specify an untrusted Origin.
+    """
+    raw_origin = request.META.get('HTTP_ORIGIN')
+    if not raw_origin:
+        raw_referer = request.META.get('HTTP_REFERER')
+        if raw_referer:
+            rp = urlparse(raw_referer)
+            if rp.scheme and rp.netloc:
+                raw_origin = f'{rp.scheme}://{rp.netloc}'
+        if not raw_origin:
+            return True
+
+    parsed = urlparse(raw_origin.strip())
+    if not parsed.scheme or not parsed.netloc:
+        return False
+    normalized = f'{parsed.scheme.lower()}://{parsed.netloc.lower()}'
+
+    trusted = set()
+    for candidate in (
+        list(getattr(settings, 'CORS_ALLOWED_ORIGINS', []) or [])
+        + list(getattr(settings, 'CSRF_TRUSTED_ORIGINS', []) or [])
+    ):
+        cp = urlparse(str(candidate).strip())
+        if cp.scheme and cp.netloc:
+            trusted.add(f'{cp.scheme.lower()}://{cp.netloc.lower()}')
+
+    frontend_url = (getattr(settings, 'FRONTEND_URL', '') or '').strip()
+    if frontend_url:
+        fp = urlparse(frontend_url)
+        if fp.scheme and fp.netloc:
+            trusted.add(f'{fp.scheme.lower()}://{fp.netloc.lower()}')
+
+    request_host = (request.get_host() or '').lower()
+    if parsed.netloc.lower() == request_host:
+        return True
+
+    return normalized in trusted
+
+
+def _delete_refresh_cookie(response):
+    response.delete_cookie('refresh_token', path='/', samesite='Lax')
+
 
 def get_tokens_for_user(user):
     refresh = RefreshToken.for_user(user)
@@ -62,77 +126,96 @@ def get_tokens_for_user(user):
         'refresh': str(refresh),
     }
 
+
 def set_jwt_cookies(response, refresh_token):
-    # Set the HttpOnly refresh token cookie
     response.set_cookie(
         key='refresh_token',
         value=refresh_token,
         httponly=True,
         secure=not settings.DEBUG,
-        samesite='Lax'
+        samesite='Lax',
+        path='/',
     )
+
 
 class SignupView(generics.CreateAPIView):
     queryset = User.objects.all()
     serializer_class = SignupSerializer
     permission_classes = (permissions.AllowAny,)
+    throttle_classes = (SignupIPThrottle,)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
-        
+
         tokens = get_tokens_for_user(user)
         user_data = UserSerializer(user).data
-        
+
         response = Response({'user': user_data, 'access': tokens['access']}, status=status.HTTP_201_CREATED)
         set_jwt_cookies(response, tokens['refresh'])
-        return response
+        return _set_no_store(response)
 
 
 class LoginView(APIView):
     permission_classes = (permissions.AllowAny,)
+    throttle_classes = (LoginIPThrottle, LoginIdentifierThrottle)
 
     def post(self, request, *args, **kwargs):
         identifier = request.data.get('identifier')
         password = request.data.get('password')
 
-        if not identifier or not password:
-            return Response({'error': 'Please provide both identifier and password.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not identifier or not password or not isinstance(identifier, str) or not isinstance(password, str):
+            return _set_no_store(
+                Response({'error': 'Please provide both identifier and password.'}, status=status.HTTP_400_BAD_REQUEST)
+            )
 
-        # Allow login by email or mobile number
+        clean_identifier = identifier.strip()
         user = (
             User.objects.select_related('university')
-            .filter(Q(email__iexact=identifier) | Q(mobile_number=identifier))
+            .filter(Q(email__iexact=clean_identifier) | Q(mobile_number=clean_identifier))
             .first()
         )
 
         if user and user.check_password(password):
             if not user.is_active:
-                return Response({'error': 'This account is inactive.'}, status=status.HTTP_401_UNAUTHORIZED)
-            
+                logger.warning('Blocked login attempt for inactive account id=%s ip=%s', user.pk, get_client_ip(request))
+                return _set_no_store(
+                    Response({'error': 'This account is inactive.'}, status=status.HTTP_401_UNAUTHORIZED)
+                )
+
             tokens = get_tokens_for_user(user)
             user_data = UserSerializer(user).data
-            
+
             response = Response({'user': user_data, 'access': tokens['access']}, status=status.HTTP_200_OK)
             set_jwt_cookies(response, tokens['refresh'])
-            return response
-        else:
-            return Response({'error': 'Invalid credentials.'}, status=status.HTTP_401_UNAUTHORIZED)
+            return _set_no_store(response)
+
+        logger.warning('Failed login attempt from ip=%s', get_client_ip(request))
+        return _set_no_store(Response({'error': 'Invalid credentials.'}, status=status.HTTP_401_UNAUTHORIZED))
 
 
 class LogoutView(APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
     def post(self, request):
-        try:
-            response = Response({"detail": "Successfully logged out."}, status=status.HTTP_200_OK)
-            response.delete_cookie('refresh_token')
-            return response
-        except Exception as e:
-            response = Response({"error": "Logout failed."}, status=status.HTTP_400_BAD_REQUEST)
-            response.delete_cookie('refresh_token')
-            return response
+        if not _is_trusted_browser_origin(request):
+            return _set_no_store(
+                Response({'code': 'untrusted_origin', 'detail': 'Untrusted request origin.'}, status=status.HTTP_403_FORBIDDEN)
+            )
+
+        raw_refresh = request.COOKIES.get('refresh_token')
+        if raw_refresh:
+            try:
+                token = RefreshToken(raw_refresh)
+                token.blacklist()
+            except Exception:
+                # Ignore invalid or already blacklisted tokens during logout
+                pass
+
+        response = Response({"detail": "Successfully logged out."}, status=status.HTTP_200_OK)
+        _delete_refresh_cookie(response)
+        return _set_no_store(response)
 
 
 class MeView(generics.RetrieveUpdateAPIView):
@@ -142,15 +225,25 @@ class MeView(generics.RetrieveUpdateAPIView):
     def get_object(self):
         return User.objects.select_related('university').get(pk=self.request.user.pk)
 
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        return _set_no_store(response)
+
 
 class CustomTokenRefreshView(TokenRefreshView):
     serializer_class = VersionedTokenRefreshSerializer
+    throttle_classes = (TokenRefreshIPThrottle,)
 
     def post(self, request, *args, **kwargs):
+        if not _is_trusted_browser_origin(request):
+            return _set_no_store(
+                Response({'code': 'untrusted_origin', 'detail': 'Untrusted request origin.'}, status=status.HTTP_403_FORBIDDEN)
+            )
+
         refresh_token = request.COOKIES.get('refresh_token')
 
         if not refresh_token:
-            return Response({"error": "Refresh token not found."}, status=status.HTTP_401_UNAUTHORIZED)
+            return _set_no_store(Response({"error": "Refresh token not found."}, status=status.HTTP_401_UNAUTHORIZED))
 
         data = request.data.copy()
         data['refresh'] = refresh_token
@@ -163,61 +256,87 @@ class CustomTokenRefreshView(TokenRefreshView):
                 if new_refresh:
                     set_jwt_cookies(response, new_refresh)
                     del response.data['refresh']
-            return response
-        except (TokenError, InvalidToken) as e:
-            response = Response({"detail": str(e), "code": "token_not_valid"}, status=status.HTTP_401_UNAUTHORIZED)
-            response.delete_cookie('refresh_token')
-            return response
+            return _set_no_store(response)
+        except (TokenError, InvalidToken):
+            logger.warning('Rejected invalid or revoked refresh token from ip=%s', get_client_ip(request))
+            response = Response(
+                {"detail": "Session expired or invalidated. Please log in again.", "code": "token_not_valid"},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+            _delete_refresh_cookie(response)
+            return _set_no_store(response)
 
 from .firebase_admin import verify_firebase_token
+
 
 class GoogleLoginView(APIView):
     """
     Authenticates a user via a Firebase ID token generated from Google Sign-In.
+    Strictly validates Google provider claim, verified email, active account status,
+    existing UID consistency, and pre-creation legal agreements.
     """
     permission_classes = (permissions.AllowAny,)
+    throttle_classes = (GoogleAuthIPThrottle,)
 
     def post(self, request):
         id_token = request.data.get('id_token')
-        
-        if not id_token:
-            return Response({'error': 'id_token is required.'}, status=status.HTTP_400_BAD_REQUEST)
-            
+
+        if not id_token or not isinstance(id_token, str):
+            return _set_no_store(Response({'error': 'id_token is required.'}, status=status.HTTP_400_BAD_REQUEST))
+
         try:
             decoded_token = verify_firebase_token(id_token)
         except ValueError as e:
-            return Response({'error': str(e)}, status=status.HTTP_401_UNAUTHORIZED)
-            
+            return _set_no_store(Response({'error': str(e)}, status=status.HTTP_401_UNAUTHORIZED))
+
         firebase_uid = decoded_token.get('uid')
         email = decoded_token.get('email')
-        name = decoded_token.get('name', '')
+        name = decoded_token.get('name', '') or ''
         provider = (decoded_token.get('firebase') or {}).get('sign_in_provider')
 
-        if provider and provider != 'google.com':
-            return Response({'error': 'Only Google sign-in provider tokens are accepted.'}, status=status.HTTP_401_UNAUTHORIZED)
+        if provider != 'google.com':
+            return _set_no_store(
+                Response({'error': 'Only Google sign-in provider tokens are accepted.'}, status=status.HTTP_401_UNAUTHORIZED)
+            )
 
-        if 'email_verified' in decoded_token and decoded_token.get('email_verified') is not True:
-            return Response({'error': 'Google account email must be verified.'}, status=status.HTTP_401_UNAUTHORIZED)
+        if decoded_token.get('email_verified') is not True:
+            return _set_no_store(
+                Response({'error': 'Google account email must be verified.'}, status=status.HTTP_401_UNAUTHORIZED)
+            )
 
         if not firebase_uid or not email:
-            return Response({'error': 'Token does not contain required user information.'}, status=status.HTTP_401_UNAUTHORIZED)
+            return _set_no_store(
+                Response({'error': 'Token does not contain required user information.'}, status=status.HTTP_401_UNAUTHORIZED)
+            )
 
         email = str(email).strip().lower()
 
         # 1. Try finding by firebase_uid
         user = User.objects.select_related('university').filter(firebase_uid=firebase_uid).first()
 
-        # 2. Try finding by email (require explicitly verified email when linking an existing local account)
+        # 2. Try finding by email (require active account & refuse to overwrite different linked UID)
         if not user:
-            existing_user = User.objects.select_related('university').filter(email__iexact=email).first()
-            if existing_user:
-                if decoded_token.get('email_verified') is not True:
-                    return Response(
-                        {'error': 'Verified Google email is required to sign in to this account.'},
-                        status=status.HTTP_401_UNAUTHORIZED,
+            matching_users = list(User.objects.select_related('university').filter(email__iexact=email)[:2])
+            if len(matching_users) > 1:
+                return _set_no_store(
+                    Response({'error': 'Account lookup conflict. Contact support.'}, status=status.HTTP_409_CONFLICT)
+                )
+            if matching_users:
+                existing_user = matching_users[0]
+                if not existing_user.is_active:
+                    return _set_no_store(
+                        Response({'error': 'This account is inactive.'}, status=status.HTTP_401_UNAUTHORIZED)
                     )
-                existing_user.firebase_uid = firebase_uid
-                existing_user.save(update_fields=['firebase_uid'])
+                if existing_user.firebase_uid and existing_user.firebase_uid != firebase_uid:
+                    return _set_no_store(
+                        Response(
+                            {'code': 'firebase_uid_mismatch', 'error': 'This email is already linked to another Google identity.'},
+                            status=status.HTTP_403_FORBIDDEN,
+                        )
+                    )
+                if not existing_user.firebase_uid:
+                    existing_user.firebase_uid = firebase_uid
+                    existing_user.save(update_fields=['firebase_uid'])
                 user = existing_user
 
         # 3. Enforce legal acceptance before creating a new Google-backed account
@@ -225,50 +344,71 @@ class GoogleLoginView(APIView):
             agreements_ok, agreement_errors = has_valid_inline_agreements(request.data)
             if not agreements_ok:
                 versions = get_current_versions()
-                return Response(
-                    {
-                        'code': 'legal_agreement_required',
-                        'requires_agreement': True,
-                        'detail': 'Please review and accept the Terms of Service and Privacy Policy to finish creating your account.',
-                        'errors': agreement_errors,
-                        'terms_version': versions['terms_version'],
-                        'privacy_policy_version': versions['privacy_policy_version'],
-                    },
-                    status=status.HTTP_428_PRECONDITION_REQUIRED,
+                return _set_no_store(
+                    Response(
+                        {
+                            'code': 'legal_agreement_required',
+                            'requires_agreement': True,
+                            'detail': 'Please review and accept the Terms of Service and Privacy Policy to finish creating your account.',
+                            'errors': agreement_errors,
+                            'terms_version': versions['terms_version'],
+                            'privacy_policy_version': versions['privacy_policy_version'],
+                        },
+                        status=status.HTTP_428_PRECONDITION_REQUIRED,
+                    )
                 )
 
-            base_username = name.replace(' ', '').lower()
+            base_username = ''.join(ch for ch in name.replace(' ', '').lower() if ch.isalnum() or ch in '._+-')
             if not base_username:
-                base_username = email.split('@')[0]
+                base_username = ''.join(ch for ch in email.split('@')[0] if ch.isalnum() or ch in '._+-') or 'student'
 
-            username = base_username
+            username = base_username[:120]
             counter = 1
             while User.objects.filter(username=username).exists():
-                username = f"{base_username}{counter}"
+                username = f"{base_username[:120]}{counter}"
                 counter += 1
 
-            with transaction.atomic():
-                user = User.objects.create_user(
-                    email=email,
-                    username=username,
-                    mobile_number=None,
+            try:
+                with transaction.atomic():
+                    user = User.objects.create_user(
+                        email=email,
+                        username=username,
+                        mobile_number=None,
+                    )
+                    user.firebase_uid = firebase_uid
+                    user.set_unusable_password()
+                    user.save()
+                    record_user_agreements(user)
+            except IntegrityError:
+                user = (
+                    User.objects.select_related('university')
+                    .filter(Q(firebase_uid=firebase_uid) | Q(email__iexact=email))
+                    .first()
                 )
-                user.firebase_uid = firebase_uid
-                user.set_unusable_password()
-                user.save()
-                record_user_agreements(user)
-            user = User.objects.select_related('university').get(pk=user.pk)
+                if not user:
+                    return _set_no_store(
+                        Response({'error': 'Account creation conflict. Please try again.'}, status=status.HTTP_409_CONFLICT)
+                    )
+                if user.firebase_uid and user.firebase_uid != firebase_uid:
+                    return _set_no_store(
+                        Response(
+                            {'code': 'firebase_uid_mismatch', 'error': 'This email is already linked to another Google identity.'},
+                            status=status.HTTP_403_FORBIDDEN,
+                        )
+                    )
+            else:
+                user = User.objects.select_related('university').get(pk=user.pk)
 
         if not user.is_active:
-            return Response({'error': 'This account is inactive.'}, status=status.HTTP_401_UNAUTHORIZED)
+            return _set_no_store(Response({'error': 'This account is inactive.'}, status=status.HTTP_401_UNAUTHORIZED))
 
         # 4. Generate versioned JWT tokens and response
         tokens = get_tokens_for_user(user)
         user_data = UserSerializer(user).data
-        
+
         response = Response({'user': user_data, 'access': tokens['access']}, status=status.HTTP_200_OK)
         set_jwt_cookies(response, tokens['refresh'])
-        return response
+        return _set_no_store(response)
 
 
 def _verification_error_response(exc):
@@ -558,6 +698,7 @@ class LegalAcceptView(APIView):
     for the current published document versions using server-side timestamps.
     """
     permission_classes = (permissions.IsAuthenticated,)
+    throttle_classes = (LegalAcceptRateThrottle,)
 
     def post(self, request):
         if not request.user.is_active:

@@ -88,6 +88,8 @@ def get_user_agreement_status(user):
     versions = get_current_versions()
     terms_version = versions['terms_version']
     privacy_version = versions['privacy_policy_version']
+    terms_def = get_document_definition(UserAgreement.DocumentType.TERMS, terms_version)
+    privacy_def = get_document_definition(UserAgreement.DocumentType.PRIVACY_POLICY, privacy_version)
 
     if not user or not getattr(user, 'is_authenticated', False):
         return {
@@ -103,16 +105,26 @@ def get_user_agreement_status(user):
         }
 
     records = list(
-        UserAgreement.objects.filter(user_id=user.pk).filter(
+        UserAgreement.objects.select_related('document_snapshot')
+        .filter(user_id=user.pk)
+        .filter(
             Q(
                 document_type=UserAgreement.DocumentType.TERMS,
                 document_version=terms_version,
                 action=UserAgreement.Action.ACCEPTED,
+                document_content_hash=terms_def['content_hash'] if terms_def else '',
+                document_snapshot__publication_status=(
+                    terms_def['publication_status'] if terms_def else LegalDocumentVersion.PublicationStatus.DRAFT
+                ),
             )
             | Q(
                 document_type=UserAgreement.DocumentType.PRIVACY_POLICY,
                 document_version=privacy_version,
                 action=UserAgreement.Action.ACKNOWLEDGED,
+                document_content_hash=privacy_def['content_hash'] if privacy_def else '',
+                document_snapshot__publication_status=(
+                    privacy_def['publication_status'] if privacy_def else LegalDocumentVersion.PublicationStatus.DRAFT
+                ),
             )
         )
     )
@@ -158,6 +170,14 @@ def has_accepted_current_legal_agreements(user):
         return True
 
     versions = get_current_versions()
+    terms_def = get_document_definition(UserAgreement.DocumentType.TERMS, versions['terms_version'])
+    privacy_def = get_document_definition(
+        UserAgreement.DocumentType.PRIVACY_POLICY,
+        versions['privacy_policy_version'],
+    )
+    if not terms_def or not privacy_def:
+        return False
+
     matched_count = (
         UserAgreement.objects.filter(user_id=user.pk)
         .filter(
@@ -165,11 +185,15 @@ def has_accepted_current_legal_agreements(user):
                 document_type=UserAgreement.DocumentType.TERMS,
                 document_version=versions['terms_version'],
                 action=UserAgreement.Action.ACCEPTED,
+                document_content_hash=terms_def['content_hash'],
+                document_snapshot__publication_status=terms_def['publication_status'],
             )
             | Q(
                 document_type=UserAgreement.DocumentType.PRIVACY_POLICY,
                 document_version=versions['privacy_policy_version'],
                 action=UserAgreement.Action.ACKNOWLEDGED,
+                document_content_hash=privacy_def['content_hash'],
+                document_snapshot__publication_status=privacy_def['publication_status'],
             )
         )
         .count()

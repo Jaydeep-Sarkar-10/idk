@@ -7,23 +7,32 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Initialize auth state
+  // Initialize auth state cleanly, attempting coordinated refresh-cookie recovery if access_token expired
   useEffect(() => {
+    let active = true;
     const initAuth = async () => {
       const token = localStorage.getItem('access_token');
       if (token) {
         try {
           const userData = await authAPI.getMe(token);
-          setUser(userData);
-        } catch (err) {
-          console.error('Session invalid, clearing auth');
-          localStorage.removeItem('access_token');
-          setUser(null);
+          if (active) setUser(userData);
+        } catch {
+          try {
+            const freshToken = await authAPI.refreshAccessToken();
+            const userData = await authAPI.getMe(freshToken);
+            if (active) setUser(userData);
+          } catch {
+            localStorage.removeItem('access_token');
+            if (active) setUser(null);
+          }
         }
       }
-      setLoading(false);
+      if (active) setLoading(false);
     };
     initAuth();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const login = async (credentials) => {

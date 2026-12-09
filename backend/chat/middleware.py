@@ -1,3 +1,4 @@
+import logging
 from urllib.parse import parse_qs
 from django.core.signing import TimestampSigner, BadSignature, SignatureExpired
 from django.core.cache import cache
@@ -6,13 +7,19 @@ from django.contrib.auth import get_user_model
 from channels.db import database_sync_to_async
 from accounts.agreement_service import has_accepted_current_legal_agreements
 
+logger = logging.getLogger(__name__)
 User = get_user_model()
 
 
 @database_sync_to_async
 def get_user_from_id(user_id, expected_auth_version=None):
     try:
-        user = User.objects.get(id=user_id, is_active=True, is_student_verified=True)
+        user = User.objects.select_related('university').get(
+            id=user_id,
+            is_active=True,
+            is_student_verified=True,
+            university__is_active=True,
+        )
         effective_version = 1 if expected_auth_version is None else expected_auth_version
         if user.auth_version != effective_version:
             return AnonymousUser()
@@ -25,8 +32,10 @@ def get_user_from_id(user_id, expected_auth_version=None):
 
 class TicketAuthMiddleware:
     """
-    Channels middleware that extracts and validates a short-lived, single-use ticket
-    from the WebSocket query string (?ticket=...).
+    Channels middleware that extracts and atomically redeems a short-lived, single-use
+    signed ticket from the WebSocket query string (?ticket=...).
+    Uses atomic `cache.add` on a redemption marker so concurrent connection attempts
+    cannot replay or double-spend a ticket. Never logs ticket secrets.
     """
     def __init__(self, inner):
         self.inner = inner
@@ -49,6 +58,7 @@ class TicketAuthMiddleware:
 
                     if user_id and nonce:
                         cache_key = f"ws_ticket_{nonce}"
+                        used_key = f"ws_ticket_used_{nonce}"
                         cached_val = cache.get(cache_key)
                         if isinstance(cached_val, dict):
                             cached_uid = cached_val.get('user_id')
@@ -57,8 +67,7 @@ class TicketAuthMiddleware:
                             cached_uid = cached_val
                             cached_version = payload_auth_version
 
-                        if cached_uid is not None and cached_uid == user_id:
-                            # Delete nonce immediately to prevent replay/reuse
+                        if cached_uid is not None and cached_uid == user_id and cache.add(used_key, 1, timeout=65):
                             cache.delete(cache_key)
                             expected_version = payload_auth_version if payload_auth_version is not None else cached_version
                             user = await get_user_from_id(user_id, expected_auth_version=expected_version)
@@ -66,10 +75,12 @@ class TicketAuthMiddleware:
                             if getattr(user, 'is_authenticated', False):
                                 scope['auth_version'] = user.auth_version
                         else:
+                            logger.warning('Rejected replayed, expired, or mismatched WebSocket ticket nonce.')
                             scope['user'] = AnonymousUser()
                     else:
                         scope['user'] = AnonymousUser()
                 except (BadSignature, SignatureExpired, Exception):
+                    logger.warning('Rejected invalid or expired WebSocket ticket signature.')
                     scope['user'] = AnonymousUser()
             else:
                 scope['user'] = AnonymousUser()

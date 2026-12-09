@@ -37,14 +37,10 @@ async function requestWithAuth(url, options = {}) {
 
   if (res.status === 401 && localStorage.getItem('access_token') && !options.signal?.aborted) {
     try {
-      const refreshed = await authAPI.refreshToken();
-      if (refreshed?.access) {
-        localStorage.setItem('access_token', refreshed.access);
-        res = await doFetch();
-      }
+      await authAPI.refreshAccessToken();
+      res = await doFetch();
     } catch {
-      localStorage.removeItem('access_token');
-      window.dispatchEvent(new CustomEvent('sasta:session-invalidated'));
+      // Session invalidation already handled by refreshAccessToken
     }
   }
 

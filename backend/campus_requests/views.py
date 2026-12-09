@@ -3,6 +3,7 @@ from django.db.models import Q
 from rest_framework import generics, permissions
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.exceptions import ValidationError, NotFound
+from rest_framework.throttling import UserRateThrottle
 
 from accounts.permissions import HasAcceptedCurrentLegalAgreements, IsVerifiedStudent
 from .models import Request
@@ -16,9 +17,18 @@ class RequestPagination(PageNumberPagination):
     max_page_size = 50
 
 
+class RequestCreateThrottle(UserRateThrottle):
+    scope = 'request_create'
+
+
 class RequestListCreateView(generics.ListCreateAPIView):
     serializer_class = RequestSerializer
     pagination_class = RequestPagination
+
+    def get_throttles(self):
+        if self.request.method == 'POST':
+            return [RequestCreateThrottle()]
+        return []
 
     def get_permissions(self):
         if self.request.method == 'POST':

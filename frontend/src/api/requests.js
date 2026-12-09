@@ -25,13 +25,10 @@ async function requestWithAuth(url, options = {}) {
 
   if (res.status === 401 && localStorage.getItem('access_token')) {
     try {
-      const refreshed = await authAPI.refreshToken();
-      if (refreshed?.access) {
-        localStorage.setItem('access_token', refreshed.access);
-        res = await doFetch();
-      }
+      await authAPI.refreshAccessToken();
+      res = await doFetch();
     } catch {
-      // Refresh failed; allow error handling below
+      // Session invalidation already handled by refreshAccessToken
     }
   }
 

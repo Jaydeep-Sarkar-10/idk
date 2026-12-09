@@ -27,6 +27,7 @@ class IsVerifiedStudent(permissions.BasePermission):
             pk=user.pk,
             is_active=True,
             is_student_verified=True,
+            university__is_active=True,
         ).exists()
 
 

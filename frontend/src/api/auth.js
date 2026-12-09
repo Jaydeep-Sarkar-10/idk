@@ -1,6 +1,8 @@
 const API_ORIGIN = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 const API_BASE_URL = `${API_ORIGIN}/api/accounts`;
 
+let activeRefreshPromise = null;
+
 export const authAPI = {
   async signup(data) {
     const res = await fetch(`${API_BASE_URL}/signup/`, {
@@ -106,6 +108,28 @@ export const authAPI = {
     return res.json();
   },
 
+  async refreshAccessToken() {
+    if (!activeRefreshPromise) {
+      activeRefreshPromise = this.refreshToken()
+        .then((refreshed) => {
+          if (!refreshed?.access) {
+            throw new Error('Session expired');
+          }
+          localStorage.setItem('access_token', refreshed.access);
+          return refreshed.access;
+        })
+        .catch((err) => {
+          localStorage.removeItem('access_token');
+          window.dispatchEvent(new CustomEvent('sasta:session-invalidated'));
+          throw err;
+        })
+        .finally(() => {
+          activeRefreshPromise = null;
+        });
+    }
+    return activeRefreshPromise;
+  },
+
   async _requestWithAuth(path, options = {}) {
     const doFetch = () => {
       const token = localStorage.getItem('access_token');
@@ -123,14 +147,10 @@ export const authAPI = {
     let res = await doFetch();
     if (res.status === 401 && localStorage.getItem('access_token')) {
       try {
-        const refreshed = await this.refreshToken();
-        if (refreshed?.access) {
-          localStorage.setItem('access_token', refreshed.access);
-          res = await doFetch();
-        }
+        await this.refreshAccessToken();
+        res = await doFetch();
       } catch {
-        localStorage.removeItem('access_token');
-        window.dispatchEvent(new CustomEvent('sasta:session-invalidated'));
+        // Session invalidation already dispatched by refreshAccessToken
       }
     }
 
