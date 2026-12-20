@@ -1,11 +1,4 @@
 .notifications-page {
-  --np-obsidian: #0B0F0D;
-  --np-forest-deep: #1F2A1F;
-  --np-forest: #3E5A3F;
-  --np-sage: #8CA98C;
-  --np-champagne: #D9C7A3;
-  --np-gold: #B08D57;
-
   padding-block: var(--space-8) var(--space-16);
 }
 
@@ -16,9 +9,9 @@
   gap: var(--space-4);
   padding: var(--space-6);
   border-radius: var(--radius-xl);
-  background: linear-gradient(155deg, var(--np-obsidian) 0%, var(--np-forest-deep) 100%);
-  border: 1px solid var(--np-forest);
-  color: #F4EFE6;
+  background: var(--color-banner-bg);
+  border: 1px solid var(--color-banner-border);
+  color: var(--color-banner-title);
   margin-bottom: var(--space-5);
   flex-wrap: wrap;
 }
@@ -29,9 +22,9 @@
   gap: 6px;
   padding: 4px 10px;
   border-radius: var(--radius-full);
-  background-color: rgba(176, 141, 87, 0.14);
-  border: 1px solid rgba(176, 141, 87, 0.35);
-  color: var(--np-gold);
+  background-color: var(--color-banner-eyebrow-bg);
+  border: 1px solid var(--color-banner-eyebrow-border);
+  color: var(--color-banner-eyebrow-text);
   font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -43,14 +36,14 @@
   font-family: var(--font-heading);
   font-size: clamp(1.5rem, 3vw, 2rem);
   font-weight: 800;
-  color: var(--np-champagne);
+  color: var(--color-banner-title);
   line-height: 1.2;
 }
 
 .notif-page-sub {
   margin-top: 6px;
   font-size: var(--font-size-sm);
-  color: var(--np-sage);
+  color: var(--color-banner-subtitle);
 }
 
 .notif-header-actions {
@@ -67,17 +60,17 @@
   min-height: 38px;
   padding: 8px 14px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--np-forest);
-  background-color: rgba(31, 42, 31, 0.8);
-  color: var(--np-champagne);
+  border: 1px solid var(--color-banner-pill-border);
+  background-color: var(--color-banner-pill-bg);
+  color: var(--color-banner-pill-text);
   font-size: var(--font-size-xs);
   font-weight: 700;
   transition: background-color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .notif-header-btn:hover:not(:disabled) {
-  background-color: var(--np-forest);
-  border-color: var(--np-gold);
+  background-color: var(--color-hover);
+  border-color: var(--color-gold);
 }
 
 .notif-header-btn:disabled {
@@ -86,14 +79,14 @@
 }
 
 .notif-mark-all-btn {
-  background-color: var(--np-champagne);
-  color: var(--np-obsidian);
-  border-color: var(--np-gold);
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
+  border-color: var(--color-gold);
 }
 
 .notif-mark-all-btn:hover:not(:disabled) {
-  background-color: #E6D7BA;
-  color: var(--np-obsidian);
+  background-color: var(--color-primary-hover);
+  color: var(--color-primary-foreground);
 }
 
 /* Filter Tabs */
@@ -126,15 +119,15 @@
 }
 
 .notif-filter-tab.active {
-  background-color: var(--np-forest-deep);
-  color: var(--np-champagne);
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
 }
 
 .notif-tab-badge {
   padding: 1px 6px;
   border-radius: var(--radius-full);
-  background-color: var(--np-champagne);
-  color: var(--np-obsidian);
+  background-color: var(--color-nav-badge-bg);
+  color: var(--color-nav-badge-text);
   font-size: 0.68rem;
   font-weight: 800;
 }
@@ -164,8 +157,8 @@
 }
 
 .notif-card.unread {
-  border-left: 4px solid var(--np-gold);
-  background-color: #FCF9F1;
+  border-left: 4px solid var(--color-gold);
+  background-color: var(--color-accent-soft);
 }
 
 .notif-card-icon {
@@ -173,7 +166,7 @@
   height: 42px;
   border-radius: var(--radius-full);
   background-color: var(--color-bg-subtle);
-  color: var(--np-forest);
+  color: var(--color-accent-strong);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -181,9 +174,9 @@
 }
 
 .notif-card-icon.unread {
-  background-color: var(--np-forest-deep);
-  color: var(--np-champagne);
-  border: 1px solid var(--np-gold);
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
+  border: 1px solid var(--color-gold);
 }
 
 .notif-card-main {
@@ -215,9 +208,9 @@
 .notif-unread-badge {
   padding: 2px 8px;
   border-radius: var(--radius-full);
-  background-color: rgba(176, 141, 87, 0.2);
-  border: 1px solid var(--np-gold);
-  color: var(--np-obsidian);
+  background-color: var(--color-warning-bg);
+  border: 1px solid var(--color-warning-border);
+  color: var(--color-warning);
   font-size: 0.7rem;
   font-weight: 700;
 }
@@ -225,8 +218,8 @@
 .notif-group-pill {
   padding: 2px 8px;
   border-radius: var(--radius-full);
-  background-color: rgba(62, 90, 63, 0.14);
-  color: var(--np-forest);
+  background-color: var(--color-success-bg);
+  color: var(--color-success);
   font-size: 0.7rem;
   font-weight: 700;
 }
@@ -269,16 +262,16 @@
   min-height: 36px;
   padding: 6px 12px;
   border-radius: var(--radius-md);
-  background-color: var(--np-forest-deep);
-  color: var(--np-champagne);
-  border: 1px solid var(--np-forest);
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
+  border: 1px solid var(--color-primary);
   font-size: var(--font-size-xs);
   font-weight: 700;
 }
 
 .notif-open-btn:hover:not(:disabled) {
-  background-color: var(--np-forest);
-  border-color: var(--np-gold);
+  background-color: var(--color-primary-hover);
+  border-color: var(--color-gold);
 }
 
 .notif-secondary-btn,

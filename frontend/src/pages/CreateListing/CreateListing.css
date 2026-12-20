@@ -264,9 +264,9 @@
 }
 
 .contact-pref-icon-phone {
-  background-color: rgba(31, 42, 31, 0.08);
-  color: #1F2A1F;
-  border-color: rgba(62, 90, 63, 0.3);
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+  border-color: var(--color-secondary-border);
 }
 
 .contact-pref-content {
@@ -303,8 +303,8 @@
   margin-top: var(--space-3);
   padding: 10px 12px;
   border-radius: var(--radius-md);
-  background-color: rgba(31, 42, 31, 0.06);
-  border: 1px solid rgba(62, 90, 63, 0.25);
+  background-color: var(--color-bg-subtle);
+  border: 1px solid var(--color-secondary-border);
   font-size: var(--font-size-xs);
   color: var(--color-text-subtle);
   line-height: 1.45;
@@ -363,7 +363,7 @@
 }
 
 .contact-switch input:checked + .contact-switch-slider {
-  background-color: #3E5A3F;
+  background-color: var(--color-primary);
 }
 
 .contact-switch input:checked + .contact-switch-slider::before {
@@ -371,7 +371,7 @@
 }
 
 .contact-switch input:focus-visible + .contact-switch-slider {
-  outline: 2px solid #B08D57;
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -398,9 +398,9 @@
 }
 
 .photo-count-badge.filled {
-  background-color: rgba(62, 90, 63, 0.14);
-  color: #1F4E23;
-  border-color: rgba(62, 90, 63, 0.35);
+  background-color: var(--color-success-bg);
+  color: var(--color-success);
+  border-color: var(--color-success-border);
 }
 
 .upload-dropzone {
@@ -413,8 +413,8 @@
 }
 
 .upload-dropzone.dragging {
-  border-color: #B08D57;
-  background-color: rgba(217, 199, 163, 0.22);
+  border-color: var(--color-gold);
+  background-color: var(--color-accent-soft);
 }
 
 .upload-dropzone-icon {
@@ -422,9 +422,9 @@
   height: 56px;
   margin: 0 auto var(--space-3);
   border-radius: var(--radius-lg);
-  background: linear-gradient(150deg, #0B0F0D, #1F2A1F);
-  color: #D9C7A3;
-  border: 1px solid #3E5A3F;
+  background: var(--color-banner-bg);
+  color: var(--color-banner-title);
+  border: 1px solid var(--color-banner-border);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -453,7 +453,7 @@
 }
 
 .upload-preview-frame {
-  background-color: #0B0F0D;
+  background-color: var(--color-media-frame);
   display: flex;
   align-items: center;
   justify-content: center;

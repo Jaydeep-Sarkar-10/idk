@@ -246,7 +246,7 @@
 }
 
 .seller-name-link:hover {
-  color: #3E5A3F;
+  color: var(--color-accent-strong);
   text-decoration: underline;
 }
 
@@ -258,9 +258,9 @@
   min-height: 36px;
   padding: 6px 12px;
   border-radius: var(--radius-md);
-  border: 1px solid #3E5A3F;
-  background-color: #1F2A1F;
-  color: #D9C7A3;
+  border: 1px solid var(--color-primary);
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
   font-size: var(--font-size-xs);
   font-weight: 700;
   white-space: nowrap;
@@ -268,14 +268,14 @@
 }
 
 .seller-profile-cta:hover {
-  background-color: #3E5A3F;
-  border-color: #B08D57;
-  color: #F8F3EA;
+  background-color: var(--color-primary-hover);
+  border-color: var(--color-gold);
+  color: var(--color-primary-foreground);
 }
 
 .seller-profile-cta:focus-visible,
 .seller-name-link:focus-visible {
-  outline: 2px solid #B08D57;
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -284,7 +284,7 @@
   height: 48px;
   border-radius: var(--radius-full);
   background-color: var(--color-primary);
-  color: var(--color-bg-surface);
+  color: var(--color-primary-foreground);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -352,9 +352,9 @@
   gap: 5px;
   padding: 3px 9px;
   border-radius: var(--radius-full);
-  background-color: rgba(62, 90, 63, 0.14);
-  border: 1px solid rgba(62, 90, 63, 0.35);
-  color: #1F4E23;
+  background-color: var(--color-success-bg);
+  border: 1px solid var(--color-success-border);
+  color: var(--color-success);
   font-size: 0.74rem;
   font-weight: 700;
 }
@@ -370,23 +370,23 @@
 }
 
 .pdetails-phone-btn {
-  border-color: #3E5A3F;
-  color: #1F2A1F;
-  background-color: rgba(217, 199, 163, 0.28);
+  border-color: var(--color-secondary-border);
+  color: var(--color-text-main);
+  background-color: var(--color-accent-soft);
 }
 
 .pdetails-phone-btn:hover:not(:disabled) {
-  background-color: rgba(217, 199, 163, 0.5);
-  border-color: #B08D57;
+  background-color: var(--color-bg-subtle);
+  border-color: var(--color-gold);
 }
 
-/* Revealed Phone Card (Forest Green & Champagne) */
+/* Revealed Phone Card */
 .pdetails-phone-revealed-card {
-  background: linear-gradient(160deg, #0B0F0D 0%, #1F2A1F 100%);
-  border: 1px solid #3E5A3F;
+  background: var(--color-banner-bg);
+  border: 1px solid var(--color-banner-border);
   border-radius: var(--radius-xl);
   padding: var(--space-5);
-  color: #F4EFE6;
+  color: var(--color-banner-title);
   box-shadow: var(--shadow-sm);
 }
 
@@ -406,7 +406,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: #8CA98C;
+  color: var(--color-banner-subtitle);
 }
 
 .revealed-hide-btn {
@@ -415,22 +415,22 @@
   gap: 5px;
   padding: 5px 10px;
   border-radius: var(--radius-md);
-  border: 1px solid rgba(140, 169, 140, 0.35);
-  background: transparent;
-  color: #D9C7A3;
+  border: 1px solid var(--color-banner-pill-border);
+  background: var(--color-banner-pill-bg);
+  color: var(--color-banner-pill-text);
   font-size: var(--font-size-xs);
   font-weight: 600;
   cursor: pointer;
 }
 
 .revealed-hide-btn:hover {
-  background: rgba(62, 90, 63, 0.35);
+  background: var(--color-hover);
 }
 
 .revealed-hide-btn:focus-visible,
 .revealed-call-link:focus-visible,
 .revealed-copy-btn:focus-visible {
-  outline: 2px solid #B08D57;
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -439,7 +439,7 @@
   font-size: 1.4rem;
   font-weight: 800;
   letter-spacing: 0.04em;
-  color: #D9C7A3;
+  color: var(--color-banner-title);
   margin-bottom: var(--space-4);
 }
 
@@ -456,16 +456,16 @@
   gap: 8px;
   padding: 10px 14px;
   border-radius: var(--radius-md);
-  background-color: #D9C7A3;
-  color: #0B0F0D;
-  border: 1px solid #B08D57;
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
+  border: 1px solid var(--color-gold);
   font-size: var(--font-size-sm);
   font-weight: 700;
   text-decoration: none;
 }
 
 .revealed-call-link:hover {
-  background-color: #E5D6B8;
+  background-color: var(--color-primary-hover);
 }
 
 .revealed-copy-btn {
@@ -475,22 +475,22 @@
   gap: 8px;
   padding: 10px 14px;
   border-radius: var(--radius-md);
-  background-color: rgba(62, 90, 63, 0.4);
-  color: #D9C7A3;
-  border: 1px solid rgba(140, 169, 140, 0.4);
+  background-color: var(--color-banner-pill-bg);
+  color: var(--color-banner-pill-text);
+  border: 1px solid var(--color-banner-pill-border);
   font-size: var(--font-size-sm);
   font-weight: 700;
   cursor: pointer;
 }
 
 .revealed-copy-btn:hover {
-  background-color: rgba(62, 90, 63, 0.65);
+  background-color: var(--color-hover);
 }
 
 .revealed-clipboard-note {
   margin-top: var(--space-3);
   font-size: var(--font-size-xs);
-  color: #FBD5D5;
+  color: var(--color-danger);
 }
 
 .revealed-privacy-note {
@@ -499,7 +499,7 @@
   gap: 6px;
   margin-top: var(--space-3);
   font-size: var(--font-size-xs);
-  color: #8CA98C;
+  color: var(--color-banner-subtitle);
   line-height: 1.45;
 }
 
@@ -543,15 +543,15 @@
 }
 
 .owner-pref-pill.enabled {
-  background-color: rgba(62, 90, 63, 0.14);
-  color: #1F4E23;
-  border: 1px solid rgba(62, 90, 63, 0.35);
+  background-color: var(--color-success-bg);
+  color: var(--color-success);
+  border: 1px solid var(--color-success-border);
 }
 
 .owner-pref-pill.private {
-  background-color: rgba(176, 141, 87, 0.14);
-  color: #7A541C;
-  border: 1px solid rgba(176, 141, 87, 0.4);
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning);
+  border: 1px solid var(--color-warning-border);
 }
 
 .owner-contact-privacy {
@@ -590,12 +590,12 @@
   width: 100%;
   padding: 0;
   border: none;
-  background-color: #0B0F0D;
+  background-color: var(--color-media-frame);
   cursor: zoom-in;
 }
 
 .pdetails-single-img-btn:focus-visible {
-  outline: 3px solid #B08D57;
+  outline: 3px solid var(--color-focus);
   outline-offset: -3px;
 }
 
@@ -604,7 +604,7 @@
   width: 100%;
   max-height: 520px;
   object-fit: contain;
-  background-color: #0B0F0D;
+  background-color: var(--color-media-frame);
 }
 
 .pdetails-owner-photo-bar {

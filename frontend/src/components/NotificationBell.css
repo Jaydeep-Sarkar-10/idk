@@ -1,11 +1,4 @@
 .notif-bell-wrapper {
-  --nb-obsidian: #0B0F0D;
-  --nb-forest-deep: #1F2A1F;
-  --nb-forest: #3E5A3F;
-  --nb-sage: #8CA98C;
-  --nb-champagne: #D9C7A3;
-  --nb-gold: #B08D57;
-
   position: relative;
   display: inline-flex;
 }
@@ -18,9 +11,9 @@
   height: 17px;
   padding: 0 4px;
   border-radius: var(--radius-full);
-  background-color: var(--nb-champagne);
-  color: var(--nb-obsidian);
-  border: 1px solid var(--nb-gold);
+  background-color: var(--color-nav-badge-bg);
+  color: var(--color-nav-badge-text);
+  border: 1px solid var(--color-nav-badge-border);
   font-size: 0.65rem;
   font-weight: 800;
   line-height: 15px;
@@ -34,7 +27,7 @@
   width: min(380px, calc(100vw - 24px));
   border-radius: var(--radius-xl);
   background-color: var(--color-bg-surface);
-  border: 1px solid var(--nb-forest);
+  border: 1px solid var(--color-banner-border);
   box-shadow: var(--shadow-lg);
   z-index: 60;
   overflow: hidden;
@@ -46,9 +39,9 @@
   justify-content: space-between;
   gap: 8px;
   padding: 12px 14px;
-  background: linear-gradient(155deg, var(--nb-obsidian) 0%, var(--nb-forest-deep) 100%);
-  color: var(--nb-champagne);
-  border-bottom: 1px solid var(--nb-forest);
+  background: var(--color-banner-bg);
+  color: var(--color-banner-title);
+  border-bottom: 1px solid var(--color-banner-border);
 }
 
 .notif-dd-title-row {
@@ -60,15 +53,15 @@
 .notif-dd-title {
   font-size: var(--font-size-sm);
   font-weight: 800;
-  color: var(--nb-champagne);
+  color: var(--color-banner-title);
 }
 
 .notif-dd-unread-pill {
   padding: 2px 8px;
   border-radius: var(--radius-full);
-  background-color: rgba(176, 141, 87, 0.22);
-  border: 1px solid rgba(217, 199, 163, 0.4);
-  color: var(--nb-champagne);
+  background-color: var(--color-banner-eyebrow-bg);
+  border: 1px solid var(--color-banner-eyebrow-border);
+  color: var(--color-banner-eyebrow-text);
   font-size: 0.7rem;
   font-weight: 700;
 }
@@ -82,12 +75,12 @@
   border-radius: var(--radius-sm);
   font-size: var(--font-size-xs);
   font-weight: 600;
-  color: var(--nb-champagne);
+  color: var(--color-banner-title);
   transition: background-color var(--transition-fast);
 }
 
 .notif-dd-mark-all:hover:not(:disabled) {
-  background-color: rgba(62, 90, 63, 0.6);
+  background-color: var(--color-hover);
 }
 
 .notif-dd-mark-all:disabled {
@@ -129,7 +122,7 @@
 }
 
 .notif-dd-item.unread {
-  background-color: rgba(217, 199, 163, 0.16);
+  background-color: var(--color-accent-soft);
 }
 
 .notif-dd-item:hover {
@@ -137,7 +130,7 @@
 }
 
 .notif-dd-item:focus-visible {
-  outline: 2px solid var(--nb-gold);
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 
@@ -146,7 +139,7 @@
   height: 32px;
   border-radius: var(--radius-full);
   background-color: var(--color-bg-subtle);
-  color: var(--nb-forest);
+  color: var(--color-accent-strong);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -154,9 +147,9 @@
 }
 
 .notif-dd-item-icon.unread {
-  background-color: var(--nb-forest-deep);
-  color: var(--nb-champagne);
-  border: 1px solid var(--nb-gold);
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
+  border: 1px solid var(--color-gold);
 }
 
 .notif-dd-item-copy {
@@ -184,7 +177,7 @@
   width: 8px;
   height: 8px;
   border-radius: var(--radius-full);
-  background-color: var(--nb-gold);
+  background-color: var(--color-gold);
   flex-shrink: 0;
 }
 
@@ -212,7 +205,7 @@
 }
 
 .notif-dd-empty-icon {
-  color: var(--nb-forest);
+  color: var(--color-accent-strong);
 }
 
 .notif-dd-err-icon {
@@ -234,8 +227,8 @@
   margin-top: 4px;
   padding: 5px 12px;
   border-radius: var(--radius-md);
-  background-color: var(--nb-forest-deep);
-  color: var(--nb-champagne);
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
   font-size: var(--font-size-xs);
   font-weight: 600;
 }
@@ -279,15 +272,15 @@
   width: 100%;
   padding: 7px 12px;
   border-radius: var(--radius-md);
-  background-color: var(--nb-forest-deep);
-  color: var(--nb-champagne);
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
   font-size: var(--font-size-xs);
   font-weight: 700;
   transition: background-color var(--transition-fast);
 }
 
 .notif-dd-view-all:hover {
-  background-color: var(--nb-forest);
+  background-color: var(--color-primary-hover);
 }
 
 @media (prefers-reduced-motion: reduce) {

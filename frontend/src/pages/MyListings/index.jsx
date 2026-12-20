@@ -328,7 +328,7 @@ export default function MyListings() {
       {user && !user.is_student_verified && (
         <div className="ml-verify-banner" role="region" aria-label="University verification notice">
           <div className="ml-verify-banner-text">
-            <Lock size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2, color: '#7A541C' }} />
+            <Lock size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2, color: 'var(--color-warning)' }} />
             <div>
               <strong>University verification required for edits and new listings.</strong>
               <p style={{ marginTop: 2, color: 'var(--color-text-subtle)' }}>

@@ -1,11 +1,4 @@
 .edit-listing-page {
-  --el-obsidian: #0B0F0D;
-  --el-forest: #1F2A1F;
-  --el-moss: #3E5A3F;
-  --el-sage: #8CA98C;
-  --el-champagne: #D9C7A3;
-  --el-gold: #B08D57;
-
   max-width: 780px;
   padding-block: var(--space-8) var(--space-16);
 }
@@ -25,11 +18,11 @@
 }
 
 .el-header {
-  background: linear-gradient(155deg, var(--el-obsidian) 0%, var(--el-forest) 100%);
-  border: 1px solid var(--el-moss);
+  background: var(--color-banner-bg);
+  border: 1px solid var(--color-banner-border);
   border-radius: var(--radius-xl);
   padding: var(--space-6);
-  color: #F4EFE6;
+  color: var(--color-banner-title);
   margin-bottom: var(--space-6);
   display: flex;
   align-items: flex-start;
@@ -46,9 +39,9 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--el-gold);
-  background: rgba(176, 141, 87, 0.14);
-  border: 1px solid rgba(176, 141, 87, 0.35);
+  color: var(--color-banner-eyebrow-text);
+  background: var(--color-banner-eyebrow-bg);
+  border: 1px solid var(--color-banner-eyebrow-border);
   padding: 4px 10px;
   border-radius: var(--radius-full);
   margin-bottom: var(--space-2);
@@ -58,12 +51,12 @@
   font-family: var(--font-heading);
   font-size: clamp(1.4rem, 2.8vw, 1.85rem);
   font-weight: 800;
-  color: var(--el-champagne);
+  color: var(--color-banner-title);
 }
 
 .el-subtitle {
   font-size: var(--font-size-sm);
-  color: var(--el-sage);
+  color: var(--color-banner-subtitle);
   margin-top: 4px;
 }
 
@@ -139,7 +132,7 @@
 }
 
 .el-photo-frame {
-  background-color: #0B0F0D;
+  background-color: var(--color-media-frame);
   display: flex;
   align-items: center;
   justify-content: center;

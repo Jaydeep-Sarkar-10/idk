@@ -25,19 +25,19 @@
 
 .badge-sell {
   background-color: var(--color-primary);
-  color: var(--color-bg-surface);
+  color: var(--color-primary-foreground);
 }
 
 .badge-rent {
   background-color: var(--color-accent-soft);
   color: var(--color-accent-strong);
-  border-color: var(--color-accent);
+  border-color: var(--color-secondary-border);
 }
 
 .badge-open {
   background-color: var(--color-accent-soft);
   color: var(--color-accent-strong);
-  border-color: var(--color-accent);
+  border-color: var(--color-secondary-border);
 }
 
 .badge-fulfilled {

@@ -218,7 +218,7 @@ export default function VerifyStudent() {
       <div className="verify-student-page">
         <div className="verify-student-shell">
           <div className="verify-student-card" style={{ padding: '3rem 2rem', textAlign: 'center' }}>
-            <p style={{ color: 'var(--vs-sage)' }}>Loading university verification...</p>
+            <p style={{ color: 'var(--color-text-muted)' }}>Loading university verification...</p>
           </div>
         </div>
       </div>

@@ -28,6 +28,7 @@ import VerifiedStudentRoute from './components/VerifiedStudentRoute';
 import { AuthProvider } from './context/AuthContext';
 import { WishlistProvider } from './context/WishlistContext';
 import { NotificationProvider } from './context/NotificationContext';
+import { ThemeProvider } from './context/ThemeContext';
 
 function AppLayout() {
   const location = useLocation();
@@ -78,14 +79,16 @@ function AppLayout() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <WishlistProvider>
-          <NotificationProvider>
-            <AppLayout />
-          </NotificationProvider>
-        </WishlistProvider>
-      </AuthProvider>
-    </BrowserRouter>
+    <ThemeProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <WishlistProvider>
+            <NotificationProvider>
+              <AppLayout />
+            </NotificationProvider>
+          </WishlistProvider>
+        </AuthProvider>
+      </BrowserRouter>
+    </ThemeProvider>
   );
 }

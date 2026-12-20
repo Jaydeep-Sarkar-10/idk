@@ -1,11 +1,4 @@
 .pagination-nav {
-  --pg-obsidian: #0B0F0D;
-  --pg-forest-deep: #1F2A1F;
-  --pg-forest: #3E5A3F;
-  --pg-sage: #8CA98C;
-  --pg-champagne: #D9C7A3;
-  --pg-gold: #B08D57;
-
   margin-top: var(--space-8);
   padding-top: var(--space-5);
   border-top: 1px solid var(--color-border);
@@ -22,8 +15,8 @@
   max-width: 100%;
   padding: 10px 14px;
   border-radius: var(--radius-xl);
-  background: linear-gradient(155deg, var(--pg-obsidian) 0%, var(--pg-forest-deep) 100%);
-  border: 1px solid var(--pg-forest);
+  background: var(--color-banner-bg);
+  border: 1px solid var(--color-banner-border);
   box-shadow: var(--shadow-sm);
 }
 
@@ -44,9 +37,9 @@
   min-height: 38px;
   padding: 0 11px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--pg-forest);
-  background-color: var(--pg-forest-deep);
-  color: var(--pg-champagne);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-bg-surface);
+  color: var(--color-text-main);
   font-family: var(--font-body);
   font-size: var(--font-size-sm);
   font-weight: 600;
@@ -60,9 +53,9 @@
 }
 
 .pagination-btn:hover:not(:disabled):not(.active) {
-  background-color: var(--pg-forest);
-  border-color: var(--pg-gold);
-  color: #F8F3EA;
+  background-color: var(--color-hover);
+  border-color: var(--color-primary);
+  color: var(--color-text-main);
 }
 
 .pagination-btn:active:not(:disabled) {
@@ -70,23 +63,23 @@
 }
 
 .pagination-btn:focus-visible {
-  outline: 2px solid var(--pg-gold);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
 .pagination-btn:disabled {
-  opacity: 0.42;
+  opacity: 0.45;
   cursor: not-allowed;
-  color: var(--pg-sage);
-  border-color: rgba(62, 90, 63, 0.55);
+  color: var(--color-text-muted);
+  border-color: var(--color-border);
 }
 
 .pagination-page-btn.active {
-  background-color: var(--pg-champagne);
-  border-color: var(--pg-gold);
-  color: var(--pg-obsidian);
+  background-color: var(--color-primary);
+  border-color: var(--color-gold);
+  color: var(--color-primary-foreground);
   font-weight: 800;
-  box-shadow: 0 2px 10px rgba(217, 199, 163, 0.25);
+  box-shadow: var(--shadow-xs);
 }
 
 .pagination-step-btn {
@@ -99,7 +92,7 @@
   justify-content: center;
   min-width: 28px;
   height: 38px;
-  color: var(--pg-sage);
+  color: var(--color-text-muted);
 }
 
 .pagination-mobile-summary {
@@ -108,7 +101,7 @@
   font-size: var(--font-size-xs);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--pg-champagne);
+  color: var(--color-banner-title);
 }
 
 @media (max-width: 560px) {

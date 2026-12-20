@@ -1291,13 +1291,56 @@ python manage.py cleanup_security_logs --days 90
 
 ---
 
+## 36. Global Theme System
+
+Sasta OLX supports **Light Mode**, **Dark Mode**, and **System Default** across every public, authentication, and authenticated page without modifying backend state or resetting active sessions/WebSockets.
+
+### 36.1 Theme Architecture (`ThemeContext`)
+
+* [frontend/src/context/useTheme.js](file:///c:/Users/Jaydeep/OneDrive/Desktop/Sasta%20OLX/frontend/src/context/useTheme.js): Defines `THEME_STORAGE_KEY` (`'sasta-theme'`), `VALID_THEMES` (`['light', 'dark', 'system']`), and the `useTheme()` hook.
+* [frontend/src/context/ThemeContext.jsx](file:///c:/Users/Jaydeep/OneDrive/Desktop/Sasta%20OLX/frontend/src/context/ThemeContext.jsx): Provides `ThemeProvider` wrapping the root app independently of authentication (`AuthProvider`, `WishlistProvider`, `NotificationProvider`). Exposes:
+  * `theme`: User preference (`'light' | 'dark' | 'system'`, default `'system'`).
+  * `resolvedTheme`: Effective UI theme (`'light' | 'dark'`).
+  * `systemTheme`: Current OS `prefers-color-scheme` (`'light' | 'dark'`).
+  * `setTheme(nextTheme)`: Updates preference and persists to `localStorage`.
+  * `toggleTheme()`: Toggles between explicit `'light'` and `'dark'`.
+
+### 36.2 Persistence, System Detection & Anti-Flash Initialization
+
+* **Early Initialization**: [frontend/public/theme-init.js](file:///c:/Users/Jaydeep/OneDrive/Desktop/Sasta%20OLX/frontend/public/theme-init.js) is loaded synchronously in `<head>` of [frontend/index.html](file:///c:/Users/Jaydeep/OneDrive/Desktop/Sasta%20OLX/frontend/index.html) (alongside `<meta name="color-scheme" content="light dark" />`). It resolves `localStorage` + `matchMedia('(prefers-color-scheme: dark)')` before first paint without requiring `'unsafe-inline'` scripts under Content Security Policy.
+* **System Synchronization & Cross-Tab Sync**: `ThemeProvider` subscribes to `matchMedia('(prefers-color-scheme: dark)')` `change` events (applied live only when `theme === 'system'`) and `window` `'storage'` events across tabs, cleaning up listeners on unmount and handling blocked/corrupted `localStorage` gracefully.
+* **Smooth Transitions Without Initial Flash**: `ThemeProvider` adds `html.theme-ready` via `requestAnimationFrame` after initial render so initial paint never animates, while interactive theme switches transition `background-color`, `color`, `border-color`, and `box-shadow` in `180ms ease` (disabled automatically under `@media (prefers-reduced-motion: reduce)`).
+
+### 36.3 CSS Variable Palettes
+
+All theme tokens live in [frontend/src/index.css](file:///c:/Users/Jaydeep/OneDrive/Desktop/Sasta%20OLX/frontend/src/index.css) under `:root`, `:root[data-theme="light"]`, `:root[data-theme="dark"]`, and `:root:not([data-theme])` (`@media (prefers-color-scheme: dark)` no-JS fallback):
+
+* **Dark Mode — Forest Green & Champagne**: Main background `#0B0F0D`, Navbar `#1F2A1F`, Card `#18231B`, Elevated `#26382B`, Primary Accent `#D9C7A3` (foreground `#0B0F0D`), Secondary `#B08D57`, Primary Text `#F1EFE7`, Secondary Text `#AAB7AA`, Muted `#9CAA9E`, Border `#304034` / `#3E5A3F`.
+* **Light Mode — Warm Cream & Forest Green**: Main background `#F7F5EF`, Navbar/Card `#FFFFFF`, Elevated `#E4EBE0`, Primary Accent `#23452F` (foreground `#FFFFFF`), Secondary `#52765A`, Decorative Accent `#B08D57`, Primary Text `#17251B`, Secondary/Muted `#536358` / `#58685C` (adjusted for >= 4.5:1 WCAG AA contrast on Cream, White, and Pale Sage), Border `#E1E4DC` / `#C5D1C4`.
+
+### 36.4 Navbar Switcher & Nimbus UI Liquid Toggle
+
+* [frontend/src/components/ui/liquid-glass-toggle.tsx](file:///c:/Users/Jaydeep/OneDrive/Desktop/Sasta%20OLX/frontend/src/components/ui/liquid-glass-toggle.tsx) & [liquid-glass-toggle.css](file:///c:/Users/Jaydeep/OneDrive/Desktop/Sasta%20OLX/frontend/src/components/ui/liquid-glass-toggle.css): Exact **Nimbus UI Liquid Toggle — "Surface Tension"** (`by guglielmogiannattasio.it`) retaining its WebGL vertex/fragment shaders, blue water palette, droplet neck pinching/snapping, ripples, CSS fallback (`[data-gl="off"]`), off-screen pausing, reduced-motion handling, pointer drag/click/arrow-key controls, and original Sun/Moon SVG icons.
+  * **Minimal Integration Changes**: Extracted the original `NT_CSS` block verbatim into external [liquid-glass-toggle.css](file:///c:/Users/Jaydeep/OneDrive/Desktop/Sasta%20OLX/frontend/src/components/ui/liquid-glass-toggle.css) (replacing runtime `<style dangerouslySetInnerHTML>` for strict `style-src 'self'` CSP compatibility), added WebGL shader/program/buffer disposal in `useEffect` cleanup for React StrictMode safety, and added a `prefers-reduced-motion` `change` listener.
+  * **Licence Blocker Notice**: The supplied component includes author attribution (`guglielmogiannattasio.it`) without an explicit open-source SPDX licence file or licence terms; verify usage/distribution permission with the author before public deployment.
+* [frontend/src/components/layout/ThemeSwitcher.jsx](file:///c:/Users/Jaydeep/OneDrive/Desktop/Sasta%20OLX/frontend/src/components/layout/ThemeSwitcher.jsx) mounts **at most one** active `<LiquidToggle />` instance at a time (`size={38}` in desktop Navbar actions for viewports `> 960px`, and `size={64}` inside the mobile drawer when open at `<= 960px`), switching cleanly between Light Mode and Dark Mode.
+* **Authoring Future Components**: Consume semantic variables (`--color-bg-base`, `--color-bg-surface`, `--color-bg-subtle`, `--color-text-main`, `--color-text-subtle`, `--color-text-muted`, `--color-primary`, `--color-primary-foreground`, `--color-border`, `--color-border-strong`, `--color-input-bg`, `--color-input-border`, `--color-focus`, `--color-banner-*`) rather than hardcoding hex colors.
+
+### 36.5 Manual Theme Verification Guide
+
+1. Clear `localStorage['sasta-theme']`, switch OS dark/light mode, and refresh — verify first-time visitor matches OS immediately with zero flash.
+2. Tap, drag across midpoint (`> 68%` / `< 32%`), or press `ArrowLeft`/`ArrowRight`/`Space`/`Enter` on the Navbar Nimbus Liquid Toggle; verify droplets, surface-tension neck snap, ripples, and rolling Sun/Moon icon switch seamlessly across Light and Dark modes.
+3. Verify `localStorage` persistence across reloads, cross-tab sync, and active WebGL context count (`<= 1`).
+
+---
+
 ## Project Status
 
 The project currently uses:
 
 ```text
 Frontend:
-React 19 + Vite + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI + Paginated Marketplace & Public Seller Profiles + In-App Notification Center + Forgot Password & Reset Password Flows + Privacy Policy, Terms of Service, Global Footer & Versioned Agreement Acceptance + Single-Flight JWT Refresh
+React 19 + Vite + Dual-Theme System (Light / Dark / System Default via ThemeContext + Semantic CSS Variables + CSP-Safe Early Init) + Firebase Authentication + Lucide Icons + Real-Time WebSocket Chat + Student Verification UI + Seller Phone Contact Controls + Single Product Photo Uploader + My Listings Dashboard & Edit Listing + Persistent Wishlist UI + Paginated Marketplace & Public Seller Profiles + In-App Notification Center + Forgot Password & Reset Password Flows + Privacy Policy, Terms of Service, Global Footer & Versioned Agreement Acceptance + Single-Flight JWT Refresh
 
 Backend:
 Django 6.1.1 + Django REST Framework (VersionedJWTAuthentication + SimpleJWT Token Blacklist & Rotation + HasAcceptedCurrentLegalAgreements + Specialized Anti-Abuse Throttles + bounded Pagination + Public Seller Profiles + Notifications + Password Recovery + Legal Version Registry + Security Headers & Size Cap Middleware + Health Endpoints) + Django Channels + Daphne ASGI (TrustedWebSocketOriginMiddleware) + Pillow 13.0.0

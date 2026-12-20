@@ -5,7 +5,10 @@ import { useAuth } from '../../context/AuthContext';
 import { useWishlist } from '../../context/useWishlist';
 import { useNotifications } from '../../context/useNotifications';
 import NotificationBell from '../NotificationBell';
+import ThemeSwitcher from './ThemeSwitcher';
 import './Navbar.css';
+
+const MOBILE_MEDIA_QUERY = '(max-width: 960px)';
 
 export const Navbar = () => {
   const { user, loading } = useAuth();
@@ -13,6 +16,26 @@ export const Navbar = () => {
   const { unreadCount } = useNotifications();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia(MOBILE_MEDIA_QUERY).matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia(MOBILE_MEDIA_QUERY);
+    const handleResize = (event) => {
+      setIsMobileViewport(event.matches);
+      if (!event.matches) setMobileMenuOpen(false);
+    };
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', handleResize);
+      return () => mq.removeEventListener('change', handleResize);
+    }
+    mq.addListener(handleResize);
+    return () => mq.removeListener(handleResize);
+  }, []);
 
   const marketplaceParams = location.pathname === '/marketplace' ? new URLSearchParams(location.search) : null;
   const isRentalsActive = Boolean(
@@ -94,6 +117,8 @@ export const Navbar = () => {
             <Plus size={16} aria-hidden="true" />
             <span>Sell</span>
           </Link>
+
+          {!isMobileViewport && <ThemeSwitcher variant="desktop" />}
 
           {user && (
             <Link
@@ -262,6 +287,10 @@ export const Navbar = () => {
                 )}
               </Link>
             )}
+
+            <div className="mobile-nav-divider" />
+
+            {isMobileViewport && <ThemeSwitcher variant="mobile" />}
 
             <div className="mobile-nav-divider" />
 

@@ -185,12 +185,12 @@
 }
 
 .product-seller-link:hover {
-  color: #1F4E23;
-  background-color: rgba(140, 169, 140, 0.2);
+  color: var(--color-accent-strong);
+  background-color: var(--color-accent-soft);
 }
 
 .product-seller-link:focus-visible {
-  outline: 2px solid #B08D57;
+  outline: 2px solid var(--color-focus);
   outline-offset: 1px;
 }
 

@@ -60,18 +60,18 @@
   width: 100%;
   min-height: 38px;
   padding: 6px 12px 6px 34px;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-input-border);
   border-radius: var(--radius-md);
-  background-color: var(--color-bg-base);
+  background-color: var(--color-input-bg);
   font-size: var(--font-size-sm);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
 }
 
 .chat-search-input:focus {
   outline: none;
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px var(--color-accent-soft);
-  background-color: var(--color-bg-surface);
+  border-color: var(--color-focus);
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
+  background-color: var(--color-input-bg);
 }
 
 /* Conversation List */
@@ -110,7 +110,7 @@
   height: 40px;
   border-radius: var(--radius-full);
   background-color: var(--color-primary);
-  color: var(--color-bg-surface);
+  color: var(--color-primary-foreground);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -168,7 +168,8 @@
 }
 
 .chat-thread-item.active .chat-thread-context {
-  background-color: rgba(255, 253, 250, 0.75);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
 }
 
 .chat-thread-context span {
@@ -193,8 +194,8 @@
 }
 
 .chat-unread-badge {
-  background-color: var(--color-accent-strong);
-  color: var(--color-bg-surface);
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
   font-size: 11px;
   font-weight: 700;
   min-width: 20px;
@@ -380,15 +381,16 @@
 }
 
 .message-row.sent .message-bubble {
-  background-color: var(--color-primary);
-  color: var(--color-bg-surface);
+  background-color: var(--color-chat-sent);
+  color: var(--color-chat-sent-text);
+  border: 1px solid var(--color-chat-sent-border);
   border-bottom-right-radius: var(--radius-xs);
 }
 
 .message-row.received .message-bubble {
-  background-color: var(--color-bg-surface);
-  color: var(--color-text-main);
-  border: 1px solid var(--color-border);
+  background-color: var(--color-chat-received);
+  color: var(--color-chat-received-text);
+  border: 1px solid var(--color-chat-received-border);
   border-bottom-left-radius: var(--radius-xs);
   box-shadow: var(--shadow-xs);
 }
@@ -424,16 +426,16 @@
   align-items: flex-end;
   gap: var(--space-2);
   padding: 6px 8px 6px 12px;
-  background-color: var(--color-bg-base);
-  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-input-bg);
+  border: 1px solid var(--color-input-border);
   border-radius: var(--radius-lg);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
 }
 
 .chat-input-form:focus-within {
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px var(--color-accent-soft);
-  background-color: var(--color-bg-surface);
+  border-color: var(--color-focus);
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
+  background-color: var(--color-input-bg);
 }
 
 .chat-textarea {
@@ -453,7 +455,7 @@
   height: 38px;
   border-radius: var(--radius-md);
   background-color: var(--color-primary);
-  color: var(--color-bg-surface);
+  color: var(--color-primary-foreground);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -462,7 +464,7 @@
 }
 
 .chat-send-btn:hover:not(:disabled) {
-  background-color: var(--color-primary-light);
+  background-color: var(--color-primary-hover);
 }
 
 .chat-send-btn:disabled {
