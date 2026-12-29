@@ -167,7 +167,7 @@ export default function ResetPassword() {
           <p className="auth-subtitle">
             {statusState === 'success'
               ? 'Your account security has been updated'
-              : 'Choose a strong new password for your Sasta OLX account'}
+              : 'Choose a strong new password for your CUmarketplace account'}
           </p>
         </div>
 

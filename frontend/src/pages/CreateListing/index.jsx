@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { Button } from '../../components/common/Button';
+import { Button, Input, Select, PageHeader } from '../../components/common';
 import { categories } from '../../data/categories';
+import { LISTING_CONDITIONS, CAMPUS_PICKUP_SUGGESTIONS } from '../../data/listingConstants';
 import { listingsAPI } from '../../api/listings';
 import {
   AlertCircle,
@@ -61,6 +62,8 @@ export default function CreateListing() {
   const [type, setType] = useState('SELL');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
+  const [condition, setCondition] = useState('GOOD');
+  const [pickupLocation, setPickupLocation] = useState('');
   const [price, setPrice] = useState('');
   const [rentalPrice, setRentalPrice] = useState('');
   const [securityDeposit, setSecurityDeposit] = useState('');
@@ -150,6 +153,14 @@ export default function CreateListing() {
         setError('Please select a category.');
         return;
       }
+      if (!condition) {
+        setError('Please select the item condition.');
+        return;
+      }
+      if (!pickupLocation.trim()) {
+        setError('Please enter a campus pickup location.');
+        return;
+      }
       setStep(2);
       return;
     }
@@ -188,6 +199,8 @@ export default function CreateListing() {
       title: title.trim(),
       description: description.trim(),
       category,
+      condition,
+      pickup_location: pickupLocation.trim(),
       listing_type: type,
       show_phone_number: hasValidMobile ? Boolean(showPhoneNumber) : false,
       ...(type === 'SELL'
@@ -233,13 +246,10 @@ export default function CreateListing() {
 
   return (
     <div className="container create-listing-page">
-      <div className="create-listing-header">
-        <span className="create-listing-eyebrow">New Marketplace Listing</span>
-        <h1 className="create-listing-title">Create a Listing</h1>
-        <p className="create-listing-subtitle">
-          List an item to sell or rent out to fellow Chandigarh University students.
-        </p>
-      </div>
+      <PageHeader
+        title="Post listing"
+        subtitle="List an item to sell or rent out to fellow Chandigarh University students."
+      />
 
       {/* Step Progress Indicator */}
       <nav aria-label="Listing progress" className="create-steps-nav">
@@ -328,10 +338,9 @@ export default function CreateListing() {
                 <label htmlFor="listing-category" className="field-label">
                   Category
                 </label>
-                <select
+                <Select
                   id="listing-category"
                   name="category"
-                  className="field-control"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   required
@@ -344,7 +353,50 @@ export default function CreateListing() {
                       {c.name}
                     </option>
                   ))}
-                </select>
+                </Select>
+              </div>
+
+              <div className="pricing-two-col">
+                <div className="field-group">
+                  <label htmlFor="listing-condition" className="field-label">
+                    Condition
+                  </label>
+                  <Select
+                    id="listing-condition"
+                    name="condition"
+                    value={condition}
+                    onChange={(e) => setCondition(e.target.value)}
+                    required
+                  >
+                    {LISTING_CONDITIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div className="field-group">
+                  <label htmlFor="listing-pickup" className="field-label">
+                    Pickup location
+                  </label>
+                  <Input
+                    id="listing-pickup"
+                    name="pickup_location"
+                    type="text"
+                    list="campus-pickup-list"
+                    placeholder="e.g. Zakir Hostel, D-Block"
+                    value={pickupLocation}
+                    onChange={(e) => setPickupLocation(e.target.value)}
+                    maxLength={120}
+                    required
+                  />
+                  <datalist id="campus-pickup-list">
+                    {CAMPUS_PICKUP_SUGGESTIONS.map((loc) => (
+                      <option key={loc} value={loc} />
+                    ))}
+                  </datalist>
+                </div>
               </div>
             </div>
           )}

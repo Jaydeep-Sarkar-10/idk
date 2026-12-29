@@ -567,11 +567,17 @@ class PublicSellerProfileView(APIView):
 
         stats = Listing.objects.filter(
             seller_id=seller.pk,
-            status=Listing.Status.ACTIVE,
         ).aggregate(
-            active=Count('id'),
-            for_sale=Count('id', filter=Q(listing_type=Listing.ListingType.SELL)),
-            for_rent=Count('id', filter=Q(listing_type=Listing.ListingType.RENT)),
+            active=Count('id', filter=Q(status=Listing.Status.ACTIVE)),
+            for_sale=Count(
+                'id',
+                filter=Q(status=Listing.Status.ACTIVE, listing_type=Listing.ListingType.SELL),
+            ),
+            for_rent=Count(
+                'id',
+                filter=Q(status=Listing.Status.ACTIVE, listing_type=Listing.ListingType.RENT),
+            ),
+            sold=Count('id', filter=Q(status=Listing.Status.SOLD)),
         )
 
         has_active_listings = int(stats.get('active') or 0) > 0

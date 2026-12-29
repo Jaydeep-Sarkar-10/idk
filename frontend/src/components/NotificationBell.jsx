@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
-  BellRing,
   MessageCircle,
   ClipboardList,
   TrendingDown,
@@ -133,7 +132,7 @@ export default function NotificationBell({ isPageActive = false }) {
         title="Notifications"
         onClick={toggleOpen}
       >
-        {unreadCount > 0 ? <BellRing size={20} aria-hidden="true" /> : <Bell size={20} aria-hidden="true" />}
+        <Bell size={18} strokeWidth={1.75} aria-hidden="true" />
         {unreadCount > 0 && (
           <span className="nav-notif-badge" aria-hidden="true">
             {badgeText}

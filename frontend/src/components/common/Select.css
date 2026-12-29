@@ -1,0 +1,6 @@
+.ui-select {
+  height: 40px;
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: var(--font-size-sm);
+}

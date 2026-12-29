@@ -77,6 +77,9 @@ export const listingsAPI = {
     if (params.category && params.category !== 'ALL') {
       query.set('category', params.category);
     }
+    if (params.condition && params.condition !== 'ALL') {
+      query.set('condition', params.condition);
+    }
     if (params.listing_type && params.listing_type !== 'ALL') {
       query.set('listing_type', params.listing_type);
     }

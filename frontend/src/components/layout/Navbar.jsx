@@ -1,14 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { MessageSquare, Plus, User, Bell, Menu, X, Heart } from 'lucide-react';
+import { MessageSquare, Bell, Menu, X, Heart, User } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useWishlist } from '../../context/useWishlist';
 import { useNotifications } from '../../context/useNotifications';
 import NotificationBell from '../NotificationBell';
 import ThemeSwitcher from './ThemeSwitcher';
+import { Button } from '../common/Button';
 import './Navbar.css';
 
-const MOBILE_MEDIA_QUERY = '(max-width: 960px)';
+const MOBILE_MEDIA_QUERY = '(max-width: 820px)';
 
 export const Navbar = () => {
   const { user, loading } = useAuth();
@@ -37,14 +38,20 @@ export const Navbar = () => {
     return () => mq.removeListener(handleResize);
   }, []);
 
-  const marketplaceParams = location.pathname === '/marketplace' ? new URLSearchParams(location.search) : null;
+  const homeParams = location.pathname === '/' ? new URLSearchParams(location.search) : null;
+  const homeView = homeParams?.get('view')?.toLowerCase() || 'all';
+  const marketplaceParams =
+    location.pathname === '/marketplace' ? new URLSearchParams(location.search) : null;
   const isRentalsActive = Boolean(
-    marketplaceParams &&
-      (marketplaceParams.get('cat')?.toUpperCase() === 'RENT' ||
-        marketplaceParams.get('type')?.toUpperCase() === 'RENT')
+    homeView === 'rent' ||
+      (marketplaceParams &&
+        (marketplaceParams.get('cat')?.toUpperCase() === 'RENT' ||
+          marketplaceParams.get('type')?.toUpperCase() === 'RENT'))
   );
-  const isMarketplaceActive = location.pathname === '/marketplace' && !isRentalsActive;
-  const isRequestsActive = location.pathname.startsWith('/requests');
+  const isMarketplaceActive =
+    homeView === 'buy' || (location.pathname === '/marketplace' && !isRentalsActive);
+  const isRequestsActive =
+    homeView === 'requests' || location.pathname.startsWith('/requests');
   const isMyListingsActive = location.pathname.startsWith('/my-listings');
   const isWishlistActive = location.pathname.startsWith('/wishlist');
   const isNotificationsActive = location.pathname.startsWith('/notifications');
@@ -53,9 +60,7 @@ export const Navbar = () => {
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        setMobileMenuOpen(false);
-      }
+      if (e.key === 'Escape') setMobileMenuOpen(false);
     };
     if (mobileMenuOpen) {
       window.addEventListener('keydown', handleKeyDown);
@@ -66,152 +71,144 @@ export const Navbar = () => {
 
   const closeMobileMenu = () => setMobileMenuOpen(false);
 
-  return (
-    <header className="navbar">
-      <div className="container nav-container">
-        <div className="nav-left">
-          <Link to="/" className="nav-logo" onClick={closeMobileMenu}>
-            <span className="logo-mark" aria-hidden="true">
-              S
-              <span className="logo-dot" />
-            </span>
-            <span className="logo-text">Sasta OLX</span>
-          </Link>
-        </div>
+  // Don't float the dock over the fullscreen chat composer on mobile,
+  // or on desktop Home where all actions live inline in the left hero column.
+  const isChatRoute = location.pathname.startsWith('/chat');
+  const isHomeRoute = location.pathname === '/';
 
-        <nav className="nav-center desktop-only" aria-label="Primary">
+  return (
+    <header
+      className={`corner-dock ${isChatRoute ? 'dock-chat-route' : ''} ${isHomeRoute ? 'dock-home-route' : ''}`}
+      aria-label="Site navigation"
+    >
+      {/* Desktop: compact 2-row dock pinned at bottom-left */}
+      <div className="dock-desktop desktop-only">
+        <nav className="dock-row dock-nav-row" aria-label="Primary">
+          <Link to="/" className="dock-logo" aria-label="CUmarketplace home">
+            <span className="dock-logo-cu">CU</span>
+          </Link>
           <Link
-            to="/marketplace"
-            className={`nav-link ${isMarketplaceActive ? 'active' : ''}`}
+            to="/?view=buy"
+            className={`dock-link ${isMarketplaceActive ? 'active' : ''}`}
             aria-current={isMarketplaceActive ? 'page' : undefined}
           >
-            Marketplace
+            Buy
           </Link>
           <Link
-            to="/marketplace?cat=RENT"
-            className={`nav-link ${isRentalsActive ? 'active' : ''}`}
+            to="/?view=rent"
+            className={`dock-link ${isRentalsActive ? 'active' : ''}`}
             aria-current={isRentalsActive ? 'page' : undefined}
           >
-            Rentals
+            Rent
           </Link>
           <Link
-            to="/requests"
-            className={`nav-link ${isRequestsActive ? 'active' : ''}`}
+            to="/?view=requests"
+            className={`dock-link ${isRequestsActive ? 'active' : ''}`}
             aria-current={isRequestsActive ? 'page' : undefined}
           >
-            Campus Requests
+            Requests
           </Link>
           {user && (
             <Link
               to="/my-listings"
-              className={`nav-link ${isMyListingsActive ? 'active' : ''}`}
+              className={`dock-link ${isMyListingsActive ? 'active' : ''}`}
               aria-current={isMyListingsActive ? 'page' : undefined}
             >
-              My Listings
+              My listings
             </Link>
           )}
         </nav>
 
-        <div className="nav-actions desktop-only">
-          <Link to="/sell" className="nav-sell-btn">
-            <Plus size={16} aria-hidden="true" />
-            <span>Sell</span>
-          </Link>
+        <div className="dock-row dock-actions-row">
+          <div className="dock-icons">
+            {!isMobileViewport && <ThemeSwitcher variant="desktop" />}
 
-          {!isMobileViewport && <ThemeSwitcher variant="desktop" />}
+            {user && (
+              <>
+                <Link
+                  to="/wishlist"
+                  className={`nav-icon-btn ${isWishlistActive ? 'active' : ''}`}
+                  aria-label={wishlistCount > 0 ? `Saved items (${wishlistCount})` : 'Saved items'}
+                  title="Saved items"
+                >
+                  <Heart size={18} strokeWidth={1.75} fill="none" aria-hidden="true" />
+                  {wishlistCount > 0 && (
+                    <span className="nav-wishlist-badge" aria-hidden="true">
+                      {wishlistCount > 99 ? '99+' : wishlistCount}
+                    </span>
+                  )}
+                </Link>
+                <Link
+                  to="/chat"
+                  className={`nav-icon-btn ${isChatActive ? 'active' : ''}`}
+                  aria-label="Messages"
+                  title="Messages"
+                >
+                  <MessageSquare size={18} strokeWidth={1.75} aria-hidden="true" />
+                </Link>
+                <NotificationBell isPageActive={isNotificationsActive} />
+              </>
+            )}
 
-          {user && (
-            <Link
-              to="/wishlist"
-              className={`nav-icon-btn nav-wishlist-btn ${isWishlistActive ? 'active' : ''}`}
-              aria-label={wishlistCount > 0 ? `My Wishlist (${wishlistCount} saved)` : 'My Wishlist'}
-              title="My Wishlist"
-            >
-              <Heart size={20} fill={wishlistCount > 0 ? 'currentColor' : 'none'} aria-hidden="true" />
-              {wishlistCount > 0 && (
-                <span className="nav-wishlist-badge" aria-hidden="true">
-                  {wishlistCount > 99 ? '99+' : wishlistCount}
-                </span>
-              )}
-            </Link>
-          )}
-
-          <Link
-            to="/chat"
-            className={`nav-icon-btn ${isChatActive ? 'active' : ''}`}
-            aria-label="Messages"
-            title="Messages"
-          >
-            <MessageSquare size={20} aria-hidden="true" />
-          </Link>
-
-          {user && <NotificationBell isPageActive={isNotificationsActive} />}
-
-          {loading ? (
-            <div className="nav-icon-btn nav-loading-placeholder" aria-hidden="true">
-              <User size={20} />
-            </div>
-          ) : user ? (
-            <Link
-              to="/profile"
-              className={`nav-profile-pill ${isProfileActive ? 'active' : ''}`}
-              aria-label={`Profile (${user.username})`}
-              title={user.username}
-            >
-              <span className="nav-avatar-initial">
-                {user.username?.charAt(0).toUpperCase() || 'U'}
+            {loading ? (
+              <span className="dock-link dock-loading" aria-hidden="true">
+                Account
               </span>
-              <span className="nav-profile-name">{user.username}</span>
-            </Link>
-          ) : (
-            <Link to="/login" className="nav-login-btn">
-              Login
-            </Link>
-          )}
-        </div>
+            ) : user ? (
+              <Link
+                to="/profile"
+                className={`nav-icon-btn ${isProfileActive ? 'active' : ''}`}
+                aria-label={`Profile (${user.username})`}
+                title={user.username}
+              >
+                <User size={18} strokeWidth={1.75} aria-hidden="true" />
+              </Link>
+            ) : (
+              <Link to="/login" className="dock-link dock-login-link">
+                Log in
+              </Link>
+            )}
+          </div>
 
-        {/* Mobile Quick Actions + Hamburger */}
-        <div className="nav-mobile-controls mobile-only">
-          {user && (
-            <Link
-              to="/wishlist"
-              className={`nav-icon-btn nav-wishlist-btn ${isWishlistActive ? 'active' : ''}`}
-              aria-label={wishlistCount > 0 ? `My Wishlist (${wishlistCount} saved)` : 'My Wishlist'}
-              title="My Wishlist"
-              onClick={closeMobileMenu}
-            >
-              <Heart size={20} fill={wishlistCount > 0 ? 'currentColor' : 'none'} aria-hidden="true" />
-              {wishlistCount > 0 && (
-                <span className="nav-wishlist-badge" aria-hidden="true">
-                  {wishlistCount > 99 ? '99+' : wishlistCount}
-                </span>
-              )}
-            </Link>
-          )}
-
-          <Link
-            to="/chat"
-            className={`nav-icon-btn ${isChatActive ? 'active' : ''}`}
-            aria-label="Messages"
-            onClick={closeMobileMenu}
-          >
-            <MessageSquare size={20} aria-hidden="true" />
+          <Link to="/sell" className="dock-sell-link">
+            <Button variant="primary" size="md">
+              Post listing
+            </Button>
           </Link>
+        </div>
+      </div>
+
+      {/* Mobile: compact bottom-left floating bar + upward drawer */}
+      <div className="dock-mobile mobile-only">
+        <Link to="/" className="dock-logo" aria-label="CUmarketplace home" onClick={closeMobileMenu}>
+          <span className="dock-logo-cu">CU</span>
+        </Link>
+
+        <div className="dock-mobile-controls">
           {user && (
-            <Link
-              to="/notifications"
-              className={`nav-icon-btn ${isNotificationsActive ? 'active' : ''}`}
-              aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
-              title="Notifications"
-              onClick={closeMobileMenu}
-            >
-              <Bell size={20} aria-hidden="true" />
-              {unreadCount > 0 && (
-                <span className="nav-notif-badge" aria-hidden="true">
-                  {unreadCount > 99 ? '99+' : unreadCount}
-                </span>
-              )}
-            </Link>
+            <>
+              <Link
+                to="/chat"
+                className={`nav-icon-btn ${isChatActive ? 'active' : ''}`}
+                aria-label="Messages"
+                onClick={closeMobileMenu}
+              >
+                <MessageSquare size={18} strokeWidth={1.75} aria-hidden="true" />
+              </Link>
+              <Link
+                to="/notifications"
+                className={`nav-icon-btn ${isNotificationsActive ? 'active' : ''}`}
+                aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
+                onClick={closeMobileMenu}
+              >
+                <Bell size={18} strokeWidth={1.75} aria-hidden="true" />
+                {unreadCount > 0 && (
+                  <span className="nav-notif-badge" aria-hidden="true">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </Link>
+            </>
           )}
           <button
             type="button"
@@ -221,35 +218,38 @@ export const Navbar = () => {
             aria-controls="mobile-nav-drawer"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
           >
-            {mobileMenuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
+            {mobileMenuOpen ? (
+              <X size={18} strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <Menu size={18} strokeWidth={1.75} aria-hidden="true" />
+            )}
           </button>
         </div>
       </div>
 
-      {/* Mobile Navigation Panel */}
       {mobileMenuOpen && (
         <nav id="mobile-nav-drawer" className="mobile-nav-panel mobile-only" aria-label="Mobile navigation">
-          <div className="container mobile-nav-inner">
+          <div className="mobile-nav-inner">
             <Link
-              to="/marketplace"
+              to="/?view=buy"
               className={`mobile-nav-link ${isMarketplaceActive ? 'active' : ''}`}
               onClick={closeMobileMenu}
             >
-              Marketplace
+              Buy
             </Link>
             <Link
-              to="/marketplace?cat=RENT"
+              to="/?view=rent"
               className={`mobile-nav-link ${isRentalsActive ? 'active' : ''}`}
               onClick={closeMobileMenu}
             >
-              Rentals
+              Rent
             </Link>
             <Link
-              to="/requests"
+              to="/?view=requests"
               className={`mobile-nav-link ${isRequestsActive ? 'active' : ''}`}
               onClick={closeMobileMenu}
             >
-              Campus Requests
+              Requests
             </Link>
             {user && (
               <>
@@ -258,34 +258,24 @@ export const Navbar = () => {
                   className={`mobile-nav-link ${isMyListingsActive ? 'active' : ''}`}
                   onClick={closeMobileMenu}
                 >
-                  My Listings
+                  My listings
                 </Link>
                 <Link
                   to="/wishlist"
-                  className={`mobile-nav-link mobile-nav-wishlist ${isWishlistActive ? 'active' : ''}`}
+                  className={`mobile-nav-link ${isWishlistActive ? 'active' : ''}`}
                   onClick={closeMobileMenu}
                 >
-                  <span>My Wishlist</span>
-                  {wishlistCount > 0 && (
-                    <span className="mobile-wishlist-count">{wishlistCount}</span>
-                  )}
+                  <span>Saved</span>
+                  {wishlistCount > 0 && <span className="mobile-wishlist-count">{wishlistCount}</span>}
+                </Link>
+                <Link
+                  to="/chat"
+                  className={`mobile-nav-link ${isChatActive ? 'active' : ''}`}
+                  onClick={closeMobileMenu}
+                >
+                  Messages
                 </Link>
               </>
-            )}
-            <Link to="/chat" className={`mobile-nav-link ${isChatActive ? 'active' : ''}`} onClick={closeMobileMenu}>
-              Messages
-            </Link>
-            {user && (
-              <Link
-                to="/notifications"
-                className={`mobile-nav-link mobile-nav-wishlist ${isNotificationsActive ? 'active' : ''}`}
-                onClick={closeMobileMenu}
-              >
-                <span>Notifications</span>
-                {unreadCount > 0 && (
-                  <span className="mobile-wishlist-count">{unreadCount > 99 ? '99+' : unreadCount}</span>
-                )}
-              </Link>
             )}
 
             <div className="mobile-nav-divider" />
@@ -295,18 +285,19 @@ export const Navbar = () => {
             <div className="mobile-nav-divider" />
 
             <div className="mobile-nav-footer">
-              <Link to="/sell" className="nav-sell-btn mobile-nav-cta" onClick={closeMobileMenu}>
-                <Plus size={16} aria-hidden="true" />
-                <span>Sell an Item</span>
+              <Link to="/sell" className="dock-sell-link mobile-nav-cta" onClick={closeMobileMenu}>
+                <Button variant="primary" size="md" className="mobile-nav-cta-btn">
+                  Post listing
+                </Button>
               </Link>
               {user ? (
-                <Link to="/profile" className="nav-login-btn mobile-nav-cta" onClick={closeMobileMenu}>
-                  <User size={16} aria-hidden="true" />
-                  <span>Profile ({user.username})</span>
+                <Link to="/profile" className="dock-login-btn mobile-nav-cta" onClick={closeMobileMenu}>
+                  <User size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span>{user.username}</span>
                 </Link>
               ) : (
-                <Link to="/login" className="nav-login-btn mobile-nav-cta" onClick={closeMobileMenu}>
-                  Login / Sign up
+                <Link to="/login" className="dock-login-btn mobile-nav-cta" onClick={closeMobileMenu}>
+                  Log in
                 </Link>
               )}
             </div>

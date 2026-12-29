@@ -1,5 +1,6 @@
 import { listingsAPI } from '../api/listings';
 import { authAPI } from '../api/auth';
+import { CONDITION_LABELS } from '../data/listingConstants';
 
 const formatRelativeTime = (isoString) => {
   if (!isoString) return 'Recently';
@@ -32,6 +33,10 @@ export const mapListingToProduct = (listing) => {
     title: listing.title,
     description: listing.description,
     category: listing.category,
+    condition: listing.condition || '',
+    conditionLabel: listing.condition_display || CONDITION_LABELS[listing.condition] || '',
+    pickup_location: listing.pickup_location || '',
+    pickupLocation: listing.pickup_location || '',
     type: listing.listing_type,
     listing_type: listing.listing_type,
     price,

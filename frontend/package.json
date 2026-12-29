@@ -1,5 +1,5 @@
 {
-  "name": "sasta-olx",
+  "name": "cu-marketplace",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -12,6 +12,7 @@
   "dependencies": {
     "firebase": "^12.19.0",
     "framer-motion": "^13.3.0",
+    "lenis": "^1.3.32",
     "lucide-react": "^1.46.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",

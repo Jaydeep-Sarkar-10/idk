@@ -16,7 +16,7 @@ const FALLBACK_META = {
         number: '1',
         title: 'Acceptance of Terms',
         paragraphs: [
-          'Connect to the Sasta OLX backend API to view the complete Terms of Service text and current published version metadata.',
+          'Connect to the CUmarketplace backend API to view the complete Terms of Service text and current published version metadata.',
         ],
       },
     ],
@@ -32,7 +32,7 @@ const FALLBACK_META = {
         number: '1',
         title: 'Introduction & Scope',
         paragraphs: [
-          'Connect to the Sasta OLX backend API to view the complete Privacy Policy text and current published version metadata.',
+          'Connect to the CUmarketplace backend API to view the complete Privacy Policy text and current published version metadata.',
         ],
       },
     ],
@@ -79,7 +79,7 @@ export default function LegalDocumentView({ documentType }) {
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      document.title = `${doc.title} | Sasta OLX`;
+      document.title = `${doc.title} | CUmarketplace`;
     }
   }, [doc.title]);
 
@@ -111,27 +111,25 @@ export default function LegalDocumentView({ documentType }) {
         <div className="container legal-hero-inner">
           <div className="legal-nav-back-row">
             <Link to="/" className="legal-back-link">
-              <ArrowLeft size={15} aria-hidden="true" />
-              <span>Back to Home</span>
+              <ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" />
+              <span>Home</span>
             </Link>
-            <Link to="/marketplace" className="legal-back-link">
-              <span>Browse Marketplace</span>
-            </Link>
-          </div>
-
-          <div className="legal-badge-row">
-            <span className="legal-version-pill">Version {doc.version}</span>
-            <span className="legal-date-pill">Effective: {doc.effective_date}</span>
-            <span className={`legal-status-pill ${isDraft ? 'is-draft' : 'is-approved'}`}>
-              {isDraft ? 'Reviewable Draft' : 'Approved'}
-            </span>
           </div>
 
           <h1 className="legal-hero-title">{doc.title}</h1>
+          <p className="legal-meta-line">
+            <span>Version {doc.version}</span>
+            <span aria-hidden="true">·</span>
+            <span>Effective {doc.effective_date}</span>
+            <span aria-hidden="true">·</span>
+            <span className={isDraft ? 'legal-meta-draft' : 'legal-meta-approved'}>
+              {isDraft ? 'Reviewable draft' : 'Approved'}
+            </span>
+          </p>
           <p className="legal-hero-subtitle">
             {isPrivacy
-              ? 'How Sasta OLX collects, displays, stores, protects, and lets you manage your personal information across the campus marketplace.'
-              : 'Rules, responsibilities, prohibited conduct, and marketplace limitations for using Sasta OLX.'}
+              ? 'How CUmarketplace collects, displays, stores, protects, and lets you manage your personal information across the campus marketplace.'
+              : 'Rules, responsibilities, prohibited conduct, and marketplace limitations for using CUmarketplace.'}
           </p>
         </div>
       </header>
@@ -142,7 +140,7 @@ export default function LegalDocumentView({ documentType }) {
             <ShieldAlert size={18} aria-hidden="true" />
             <div>
               <strong>Owner &amp; Legal Counsel Review Required (Draft):</strong> This document reflects the currently
-              implemented Sasta OLX architecture and is published as a pre-launch draft. Implementing these pages alone
+              implemented CUmarketplace architecture and is published as a pre-launch draft. Implementing these pages alone
               does not constitute legal certification or guaranteed compliance.
             </div>
           </div>

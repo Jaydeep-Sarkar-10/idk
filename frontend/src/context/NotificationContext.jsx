@@ -15,7 +15,7 @@ export const NotificationProvider = ({ children }) => {
   const agreementsPending = Boolean(user?.agreement_status?.requires_acceptance);
 
   // Context-keyed state guarantees immediate reset on logout or account switches
-  const [unreadState, setUnreadState] = useState({ userId: null, count: 0 });
+  const [unreadState, setUnreadState] = useState({ userId: null, count: 0, messageCount: 0 });
   const [recentState, setRecentState] = useState({ userId: null, items: [] });
   const [recentLoading, setRecentLoading] = useState(false);
   const [recentError, setRecentError] = useState('');
@@ -77,7 +77,11 @@ export const NotificationProvider = ({ children }) => {
       }
       failureCountRef.current = 0;
       setUnreadError('');
-      setUnreadState({ userId: targetUserId, count: data.unread_count });
+      setUnreadState({
+        userId: targetUserId,
+        count: data.unread_count,
+        messageCount: typeof data.unread_message_count === 'number' ? data.unread_message_count : 0,
+      });
       return data.unread_count;
     } catch (err) {
       if (err?.name === 'AbortError' || controller.signal.aborted) {
@@ -180,14 +184,14 @@ export const NotificationProvider = ({ children }) => {
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('focus', handleFocus);
-    window.addEventListener('sasta:chat-activity', handleChatActivity);
+    window.addEventListener('cu-marketplace:chat-activity', handleChatActivity);
 
     return () => {
       cancelled = true;
       clearScheduledPoll();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleFocus);
-      window.removeEventListener('sasta:chat-activity', handleChatActivity);
+      window.removeEventListener('cu-marketplace:chat-activity', handleChatActivity);
       if (pollAbortRef.current) {
         pollAbortRef.current.abort();
         pollAbortRef.current = null;
@@ -299,7 +303,11 @@ export const NotificationProvider = ({ children }) => {
         return { ok: false, stale: true };
       }
       const nextUnread = typeof res?.unread_count === 'number' ? res.unread_count : 0;
-      setUnreadState({ userId: targetUserId, count: nextUnread });
+      setUnreadState((prev) => ({
+        userId: targetUserId,
+        count: nextUnread,
+        messageCount: prev.userId === targetUserId ? prev.messageCount : 0,
+      }));
       setRecentState((prev) => {
         if (prev.userId !== targetUserId) return prev;
         return {
@@ -357,6 +365,7 @@ export const NotificationProvider = ({ children }) => {
   }, [refreshUnreadCount]);
 
   const unreadCount = unreadState.userId === userId && userId ? unreadState.count : 0;
+  const unreadMessageCount = unreadState.userId === userId && userId ? unreadState.messageCount : 0;
   const recentNotifications = useMemo(
     () => (recentState.userId === userId && userId ? recentState.items : []),
     [recentState, userId]
@@ -365,6 +374,7 @@ export const NotificationProvider = ({ children }) => {
   const value = useMemo(
     () => ({
       unreadCount,
+      unreadMessageCount,
       recentNotifications,
       recentLoading,
       recentError,
@@ -381,6 +391,7 @@ export const NotificationProvider = ({ children }) => {
     }),
     [
       unreadCount,
+      unreadMessageCount,
       recentNotifications,
       recentLoading,
       recentError,

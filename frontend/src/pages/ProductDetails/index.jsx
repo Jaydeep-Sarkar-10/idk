@@ -4,12 +4,10 @@ import { api, mapListingToProduct } from '../../services/api';
 import { listingsAPI } from '../../api/listings';
 import { chatAPI } from '../../api/chat';
 import { useAuth } from '../../context/AuthContext';
-import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import WishlistButton from '../../components/WishlistButton';
 import {
   ArrowLeft,
-  Clock,
   MessageSquare,
   AlertCircle,
   Image as ImageIcon,
@@ -18,7 +16,6 @@ import {
   Trash2,
   X,
   CheckCircle2,
-  Tag,
   ShieldAlert,
   Phone,
   Copy,
@@ -609,101 +606,241 @@ export default function ProductDetails() {
           </dialog>
         </div>
 
-        {/* Right: Information & Actions */}
+        {/* Right: Single hairline-bordered editorial buy/info box */}
         <div className="pdetails-info-col">
-          <div className="pdetails-summary-card">
-            <div className="pdetails-meta-top">
-              <div className="pdetails-badges">
-                <Badge type={product.type.toLowerCase()}>{product.type}</Badge>
-                {product.status && product.status !== 'ACTIVE' && (
-                  <Badge type="default">{product.status}</Badge>
-                )}
+          <div className="pdetails-box">
+            {!isOwner && product.status === 'ACTIVE' && (
+              <div className="pdetails-box-wishlist">
+                <WishlistButton
+                  listingId={product.id}
+                  sellerId={product.seller_id}
+                  variant="icon"
+                  className="pdetails-corner-heart"
+                  onFeedback={setWishlistFeedback}
+                />
               </div>
-              <span className="pdetails-date">
-                <Clock size={14} aria-hidden="true" />
-                {product.postedAt}
-              </span>
-            </div>
+            )}
 
             <h1 className="pdetails-title">{product.title}</h1>
 
-            <div className="pdetails-price-row">
-              <span className="pdetails-price">
-                ₹
-                {Number(
-                  product.type === 'RENT' ? product.rentalPrice : product.price
-                ).toLocaleString('en-IN')}
-              </span>
-              {product.type === 'RENT' && <span className="price-suffix">/ day</span>}
-            </div>
+            <p className="pdetails-price">
+              ₹
+              {Number(
+                product.type === 'RENT' ? product.rentalPrice : product.price
+              ).toLocaleString('en-IN')}
+              {product.type === 'RENT' && <span className="price-suffix"> / day</span>}
+            </p>
 
-            {product.type === 'RENT' && (
-              <div className="pdetails-deposit">
-                Security Deposit: ₹{Number(product.deposit).toLocaleString('en-IN')}
+            <p className="pdetails-submeta">
+              {product.category}
+              {product.type === 'RENT' && product.deposit !== null && product.deposit !== undefined
+                ? ` · Deposit ₹${Number(product.deposit).toLocaleString('en-IN')}`
+                : ''}
+              {product.postedAt ? ` · ${product.postedAt}` : ''}
+              {product.status && product.status !== 'ACTIVE' ? ` · ${product.status}` : ''}
+            </p>
+
+            <p className="pdetails-desc-text">{product.description}</p>
+
+            {product.conditionLabel && (
+              <div className="pdetails-field-block">
+                <span className="pdetails-field-label">Condition</span>
+                <div className="pdetails-condition-tiles" aria-label={`Condition: ${product.conditionLabel}`}>
+                  {['New', 'Like new', 'Good', 'Fair'].map((label) => (
+                    <span
+                      key={label}
+                      className={`pdetails-cond-tile ${
+                        product.conditionLabel.toLowerCase() === label.toLowerCase() ? 'active' : ''
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
 
-            <div className="pdetails-category-row">
-              <Tag size={14} aria-hidden="true" />
-              <span>{product.category}</span>
+            {product.pickupLocation && (
+              <div className="pdetails-field-block">
+                <span className="pdetails-field-label">Pickup location</span>
+                <p className="pdetails-field-value">{product.pickupLocation}</p>
+              </div>
+            )}
+
+            <div className="pdetails-seller-line">
+              <div className="seller-avatar" aria-hidden="true">
+                {sellerInitial}
+              </div>
+              <div className="seller-info">
+                {product.seller_id ? (
+                  <Link to={`/seller/${product.seller_id}`} className="seller-name-link">
+                    {sellerDisplayName}
+                  </Link>
+                ) : (
+                  <strong className="seller-name">{sellerDisplayName}</strong>
+                )}
+                <div className="seller-meta-row">
+                  {product.seller_verified ? (
+                    <span className="seller-verified-pill">
+                      <ShieldCheck size={12} strokeWidth={1.75} aria-hidden="true" />
+                      <span>Verified</span>
+                    </span>
+                  ) : (
+                    <span className="seller-meta">Student</span>
+                  )}
+                  {product.seller_university && (
+                    <span className="seller-uni-name">{product.seller_university}</span>
+                  )}
+                </div>
+              </div>
+              {product.seller_id && (
+                <Link to={`/seller/${product.seller_id}`} className="seller-profile-cta">
+                  <span>Profile</span>
+                  <ChevronRight size={13} strokeWidth={1.75} aria-hidden="true" />
+                </Link>
+              )}
+            </div>
+
+            {revealError && (
+              <div className="alert alert-error pdetails-inline-alert" role="alert">
+                <AlertCircle size={15} aria-hidden="true" />
+                <span>{revealError}</span>
+              </div>
+            )}
+
+            {chatError && (
+              <div className="alert alert-error pdetails-inline-alert" role="alert">
+                <AlertCircle size={15} aria-hidden="true" />
+                <span>{chatError}</span>
+              </div>
+            )}
+
+            {wishlistFeedback?.type === 'error' && (
+              <div className="alert alert-error pdetails-inline-alert" role="alert">
+                <AlertCircle size={15} aria-hidden="true" />
+                <span>{wishlistFeedback.message}</span>
+              </div>
+            )}
+
+            <div className="pdetails-actions">
+              {isOwner ? (
+                <>
+                  <Link to={`/my-listings/${product.id}/edit`} className="pdetails-full-link">
+                    <Button variant="primary" size="md" type="button" className="pdetails-cta-btn">
+                      <Pencil size={15} strokeWidth={1.75} aria-hidden="true" />
+                      <span>EDIT LISTING</span>
+                    </Button>
+                  </Link>
+                  <div className="pdetails-owner-subactions">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        handleMarkStatus(
+                          product.status === 'ACTIVE'
+                            ? product.type === 'RENT'
+                              ? 'RENTED'
+                              : 'SOLD'
+                            : 'ACTIVE'
+                        )
+                      }
+                      disabled={updatingStatus}
+                    >
+                      <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                      <span>
+                        {product.status === 'ACTIVE'
+                          ? `Mark ${product.type === 'RENT' ? 'rented' : 'sold'}`
+                          : 'Reactivate'}
+                      </span>
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={handleDeleteListing}
+                      disabled={updatingStatus}
+                      aria-label="Delete listing"
+                    >
+                      <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                      <span>Delete</span>
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <Button
+                    variant="primary"
+                    size="md"
+                    className="pdetails-cta-btn"
+                    onClick={handleChatWithSeller}
+                    disabled={loadingChat}
+                  >
+                    <MessageSquare size={15} strokeWidth={1.75} aria-hidden="true" />
+                    <span>{loadingChat ? 'CONNECTING...' : 'CHAT WITH SELLER'}</span>
+                  </Button>
+                  {product.phone_contact_available && !revealedPhone && (
+                    <Button
+                      variant="outline"
+                      size="md"
+                      className="pdetails-cta-btn pdetails-phone-btn"
+                      onClick={handleRevealPhone}
+                      disabled={revealLoading}
+                    >
+                      <Phone size={15} strokeWidth={1.75} aria-hidden="true" />
+                      <span>{revealLoading ? 'REVEALING...' : 'SHOW PHONE NUMBER'}</span>
+                    </Button>
+                  )}
+                </>
+              )}
             </div>
           </div>
 
-          <section className="pdetails-section-card" aria-labelledby="pdetails-desc-heading">
-            <h2 id="pdetails-desc-heading" className="pdetails-section-title">
-              Description
-            </h2>
-            <p className="pdetails-desc-text">{product.description}</p>
-            <dl className="pdetails-specs">
-              <div className="pdetails-spec-row">
-                <dt>Category</dt>
-                <dd>{product.category}</dd>
+          {!isOwner && revealedPhone && (
+            <section className="pdetails-phone-revealed-card" aria-label="Seller mobile number">
+              <div className="revealed-phone-top">
+                <div className="revealed-phone-label">
+                  <Phone size={15} aria-hidden="true" />
+                  <span>Seller Mobile Number</span>
+                </div>
+                <button
+                  type="button"
+                  className="revealed-hide-btn"
+                  onClick={handleHidePhone}
+                  aria-label="Hide phone number"
+                >
+                  <EyeOff size={14} aria-hidden="true" />
+                  <span>Hide Number</span>
+                </button>
               </div>
-              <div className="pdetails-spec-row">
-                <dt>Listing Type</dt>
-                <dd>{product.type === 'RENT' ? 'Daily Rental' : 'For Sale'}</dd>
-              </div>
-              <div className="pdetails-spec-row">
-                <dt>Status</dt>
-                <dd>{product.status}</dd>
-              </div>
-            </dl>
-          </section>
 
-          <section className="pdetails-seller-card" aria-label="Seller information">
-            <div className="seller-avatar" aria-hidden="true">
-              {sellerInitial}
-            </div>
-            <div className="seller-info">
-              <span className="seller-eyebrow">Listed by</span>
-              {product.seller_id ? (
-                <Link to={`/seller/${product.seller_id}`} className="seller-name-link">
-                  {sellerDisplayName}
-                </Link>
-              ) : (
-                <strong className="seller-name">{sellerDisplayName}</strong>
-              )}
-              <div className="seller-meta-row">
-                {product.seller_verified ? (
-                  <span className="seller-verified-pill">
-                    <ShieldCheck size={13} aria-hidden="true" />
-                    <span>University Email Verified</span>
-                  </span>
-                ) : (
-                  <span className="seller-meta">Registered student seller</span>
-                )}
-                {product.seller_university && (
-                  <span className="seller-uni-name">{product.seller_university}</span>
-                )}
+              <div className="revealed-phone-value">+91 {revealedPhone}</div>
+
+              <div className="revealed-phone-actions">
+                <a href={`tel:+91${revealedPhone}`} className="revealed-call-link">
+                  <Phone size={15} aria-hidden="true" />
+                  <span>Call Seller</span>
+                </a>
+                <button
+                  type="button"
+                  className="revealed-copy-btn"
+                  onClick={handleCopyPhone}
+                >
+                  {copiedPhone ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+                  <span>{copiedPhone ? 'Copied' : 'Copy Number'}</span>
+                </button>
               </div>
-            </div>
-            {product.seller_id && (
-              <Link to={`/seller/${product.seller_id}`} className="seller-profile-cta">
-                <span>View Seller Profile</span>
-                <ChevronRight size={15} aria-hidden="true" />
-              </Link>
-            )}
-          </section>
+
+              {clipboardNotice && (
+                <p className="revealed-clipboard-note" role="status">
+                  {clipboardNotice}
+                </p>
+              )}
+
+              <p className="revealed-privacy-note">
+                <Lock size={12} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                <span>Shared by seller for direct campus contact. Keep communication respectful.</span>
+              </p>
+            </section>
+          )}
 
           {isOwner && (
             <section className="pdetails-owner-contact-card" aria-labelledby="owner-contact-pref-heading">
@@ -787,153 +924,6 @@ export default function ProductDetails() {
               )}
             </section>
           )}
-
-          {!isOwner && revealedPhone && (
-            <section className="pdetails-phone-revealed-card" aria-label="Seller mobile number">
-              <div className="revealed-phone-top">
-                <div className="revealed-phone-label">
-                  <Phone size={15} aria-hidden="true" />
-                  <span>Seller Mobile Number</span>
-                </div>
-                <button
-                  type="button"
-                  className="revealed-hide-btn"
-                  onClick={handleHidePhone}
-                  aria-label="Hide phone number"
-                >
-                  <EyeOff size={14} aria-hidden="true" />
-                  <span>Hide Number</span>
-                </button>
-              </div>
-
-              <div className="revealed-phone-value">+91 {revealedPhone}</div>
-
-              <div className="revealed-phone-actions">
-                <a href={`tel:+91${revealedPhone}`} className="revealed-call-link">
-                  <Phone size={15} aria-hidden="true" />
-                  <span>Call Seller</span>
-                </a>
-                <button
-                  type="button"
-                  className="revealed-copy-btn"
-                  onClick={handleCopyPhone}
-                >
-                  {copiedPhone ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-                  <span>{copiedPhone ? 'Copied' : 'Copy Number'}</span>
-                </button>
-              </div>
-
-              {clipboardNotice && (
-                <p className="revealed-clipboard-note" role="status">
-                  {clipboardNotice}
-                </p>
-              )}
-
-              <p className="revealed-privacy-note">
-                <Lock size={12} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>Shared by seller for direct campus contact. Keep communication respectful.</span>
-              </p>
-            </section>
-          )}
-
-          {revealError && (
-            <div className="alert alert-error" role="alert">
-              <AlertCircle size={16} aria-hidden="true" />
-              <span>{revealError}</span>
-            </div>
-          )}
-
-          {chatError && (
-            <div className="alert alert-error" role="alert">
-              <AlertCircle size={16} aria-hidden="true" />
-              <span>{chatError}</span>
-            </div>
-          )}
-
-          {wishlistFeedback?.type === 'error' && (
-            <div className="alert alert-error" role="alert">
-              <AlertCircle size={16} aria-hidden="true" />
-              <span>{wishlistFeedback.message}</span>
-            </div>
-          )}
-
-          <div className="pdetails-actions">
-            {isOwner ? (
-              <>
-                <Link to={`/my-listings/${product.id}/edit`}>
-                  <Button variant="primary" size="lg" type="button">
-                    <Pencil size={18} aria-hidden="true" />
-                    <span>Edit Listing</span>
-                  </Button>
-                </Link>
-                <Button
-                  variant="outline"
-                  size="lg"
-                  className="pdetails-primary-btn"
-                  onClick={() =>
-                    handleMarkStatus(
-                      product.status === 'ACTIVE'
-                        ? product.type === 'RENT'
-                          ? 'RENTED'
-                          : 'SOLD'
-                        : 'ACTIVE'
-                    )
-                  }
-                  disabled={updatingStatus}
-                >
-                  <CheckCircle2 size={18} aria-hidden="true" />
-                  <span>
-                    {product.status === 'ACTIVE'
-                      ? `Mark as ${product.type === 'RENT' ? 'Rented' : 'Sold'}`
-                      : 'Reactivate Listing'}
-                  </span>
-                </Button>
-                <Button
-                  variant="danger"
-                  size="lg"
-                  onClick={handleDeleteListing}
-                  disabled={updatingStatus}
-                  aria-label="Delete listing"
-                >
-                  <Trash2 size={18} aria-hidden="true" />
-                  <span>Delete</span>
-                </Button>
-              </>
-            ) : (
-              <>
-                {product.status === 'ACTIVE' && (
-                  <WishlistButton
-                    listingId={product.id}
-                    sellerId={product.seller_id}
-                    variant="button"
-                    onFeedback={setWishlistFeedback}
-                  />
-                )}
-                {product.phone_contact_available && !revealedPhone && (
-                  <Button
-                    variant="outline"
-                    size="lg"
-                    className="pdetails-phone-btn"
-                    onClick={handleRevealPhone}
-                    disabled={revealLoading}
-                  >
-                    <Phone size={18} aria-hidden="true" />
-                    <span>{revealLoading ? 'Revealing...' : 'Show Phone Number'}</span>
-                  </Button>
-                )}
-                <Button
-                  variant="primary"
-                  size="lg"
-                  className="pdetails-primary-btn"
-                  onClick={handleChatWithSeller}
-                  disabled={loadingChat}
-                >
-                  <MessageSquare size={18} aria-hidden="true" />
-                  <span>{loadingChat ? 'Connecting...' : 'Chat with Seller'}</span>
-                </Button>
-              </>
-            )}
-          </div>
         </div>
       </div>
     </div>

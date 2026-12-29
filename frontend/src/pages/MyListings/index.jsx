@@ -1,29 +1,21 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
-  LayoutDashboard,
   Package,
   Plus,
   Pencil,
-  Eye,
   Trash2,
   Search,
-  Filter,
-  RefreshCw,
   Image as ImageIcon,
-  Phone,
   CheckCircle2,
-  Archive,
   AlertCircle,
-  ArrowLeft,
   X,
   Lock,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { listingsAPI } from '../../api/listings';
 import { mapListingToProduct } from '../../services/api';
-import { Button } from '../../components/common/Button';
-import { Badge } from '../../components/common/Badge';
+import { Button, Input, Select, Tabs, PageHeader } from '../../components/common';
 import './MyListings.css';
 
 const STATUS_FILTERS = [
@@ -39,39 +31,40 @@ const getStatusTransitions = (listing) => {
   if (listing.type === 'RENT') {
     if (listing.status === 'ACTIVE') {
       return [
-        { status: 'RENTED', label: 'Mark as Rented' },
-        { status: 'INACTIVE', label: 'Deactivate' },
+        { status: 'RENTED', label: 'Mark rented' },
+        { status: 'INACTIVE', label: 'Hide' },
       ];
     }
     if (listing.status === 'RENTED') {
-      return [
-        { status: 'ACTIVE', label: 'Mark Available' },
-        { status: 'INACTIVE', label: 'Deactivate' },
-      ];
+      return [{ status: 'ACTIVE', label: 'Mark available' }];
     }
-    return [{ status: 'ACTIVE', label: 'Activate Listing' }];
+    return [{ status: 'ACTIVE', label: 'Relist' }];
   }
 
   if (listing.status === 'ACTIVE') {
     return [
-      { status: 'SOLD', label: 'Mark as Sold' },
-      { status: 'INACTIVE', label: 'Deactivate' },
+      { status: 'SOLD', label: 'Mark sold' },
+      { status: 'INACTIVE', label: 'Hide' },
     ];
   }
   if (listing.status === 'SOLD') {
-    return [
-      { status: 'ACTIVE', label: 'Relist as Active' },
-      { status: 'INACTIVE', label: 'Deactivate' },
-    ];
+    return [{ status: 'ACTIVE', label: 'Relist' }];
   }
-  return [{ status: 'ACTIVE', label: 'Activate Listing' }];
+  return [{ status: 'ACTIVE', label: 'Relist' }];
 };
 
 const formatDateShort = (iso) => {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+};
+
+const STATUS_LABEL = {
+  ACTIVE: 'Active',
+  SOLD: 'Sold',
+  RENTED: 'Rented',
+  INACTIVE: 'Hidden',
 };
 
 export default function MyListings() {
@@ -169,22 +162,12 @@ export default function MyListings() {
     else if (!deletePrompt && dialog.open) dialog.close();
   }, [deletePrompt]);
 
-  // Statistics always computed across ALL owner listings, regardless of current filter
-  const stats = useMemo(() => {
-    const counts = {
-      total: listings.length,
-      active: 0,
-      sold: 0,
-      rented: 0,
-      inactive: 0,
-    };
+  const counts = useMemo(() => {
+    const map = { ALL: listings.length, ACTIVE: 0, SOLD: 0, RENTED: 0, INACTIVE: 0 };
     listings.forEach((item) => {
-      if (item.status === 'ACTIVE') counts.active += 1;
-      else if (item.status === 'SOLD') counts.sold += 1;
-      else if (item.status === 'RENTED') counts.rented += 1;
-      else if (item.status === 'INACTIVE') counts.inactive += 1;
+      if (item.status in map) map[item.status] += 1;
     });
-    return counts;
+    return map;
   }, [listings]);
 
   const filteredListings = useMemo(() => {
@@ -203,18 +186,12 @@ export default function MyListings() {
       Number(item.type === 'RENT' ? item.rentalPrice : item.price) || 0;
 
     return [...filtered].sort((a, b) => {
-      if (sortBy === 'oldest') {
-        return new Date(a.created_at) - new Date(b.created_at);
-      }
+      if (sortBy === 'oldest') return new Date(a.created_at) - new Date(b.created_at);
       if (sortBy === 'updated') {
         return new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at);
       }
-      if (sortBy === 'price_asc') {
-        return getEffectivePrice(a) - getEffectivePrice(b);
-      }
-      if (sortBy === 'price_desc') {
-        return getEffectivePrice(b) - getEffectivePrice(a);
-      }
+      if (sortBy === 'price_asc') return getEffectivePrice(a) - getEffectivePrice(b);
+      if (sortBy === 'price_desc') return getEffectivePrice(b) - getEffectivePrice(a);
       return new Date(b.created_at) - new Date(a.created_at);
     });
   }, [listings, search, statusFilter, typeFilter, sortBy]);
@@ -258,7 +235,7 @@ export default function MyListings() {
       const updated = await listingsAPI.updateListing(listing.id, { status: nextStatus });
       const mapped = mapListingToProduct(updated);
       setListings((prev) => prev.map((item) => (item.id === listing.id ? mapped : item)));
-      setFeedback(`"${listing.title}" status updated to ${mapped.status}.`);
+      setFeedback(`Updated "${listing.title}" to ${STATUS_LABEL[mapped.status] || mapped.status}.`);
       setStatusPrompt(null);
     } catch (err) {
       if (err?.status === 401) {
@@ -287,7 +264,7 @@ export default function MyListings() {
       setError('');
       await listingsAPI.deleteListing(target.id);
       setListings((prev) => prev.filter((item) => item.id !== target.id));
-      setFeedback(`Listing "${target.title}" permanently deleted.`);
+      setFeedback(`Deleted "${target.title}".`);
       setDeletePrompt(null);
     } catch (err) {
       if (err?.status === 401) {
@@ -303,58 +280,45 @@ export default function MyListings() {
 
   return (
     <div className="container my-listings-page">
-      <header className="my-listings-header">
-        <div>
-          <span className="my-listings-eyebrow">
-            <LayoutDashboard size={13} aria-hidden="true" />
-            <span>Seller Workspace</span>
-          </span>
-          <h1 className="my-listings-title">My Listings</h1>
-          <p className="my-listings-subtitle">Manage everything you sell and rent on campus.</p>
-        </div>
-
-        <div className="my-listings-header-actions">
-          <Link to="/marketplace" className="ml-back-link">
-            <ArrowLeft size={15} aria-hidden="true" />
-            <span>Marketplace</span>
-          </Link>
-          <button type="button" className="ml-new-listing-btn" onClick={handleNewListingClick}>
-            <Plus size={16} aria-hidden="true" />
-            <span>New Listing</span>
-          </button>
-        </div>
-      </header>
+      <PageHeader
+        title="My listings"
+        subtitle={!loading ? `${counts.ALL} total · ${counts.ACTIVE} active` : undefined}
+        actions={
+          <Button variant="primary" size="md" onClick={handleNewListingClick}>
+            <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+            <span>Post listing</span>
+          </Button>
+        }
+      />
 
       {user && !user.is_student_verified && (
-        <div className="ml-verify-banner" role="region" aria-label="University verification notice">
-          <div className="ml-verify-banner-text">
-            <Lock size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2, color: 'var(--color-warning)' }} />
-            <div>
-              <strong>University verification required for edits and new listings.</strong>
-              <p style={{ marginTop: 2, color: 'var(--color-text-subtle)' }}>
-                You can still view your listings, disable direct phone contact, remove product photos, and delete listings. Verify your university email to publish, edit details, or update availability status.
-              </p>
-            </div>
-          </div>
+        <div className="alert alert-info ml-banner" role="region" aria-label="University verification notice">
+          <Lock size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+          <span style={{ flex: 1 }}>
+            Verify your university email to publish or edit listings. You can still hide phone contact or delete listings.
+          </span>
           <Button
-            variant="primary"
+            variant="outline"
             size="sm"
             onClick={() => navigate('/verify-student?next=/my-listings', { state: { from: '/my-listings' } })}
           >
-            Verify University Email
+            Verify
           </Button>
         </div>
       )}
 
       {feedback && (
-        <div className="alert alert-success" role="status" style={{ marginBottom: 'var(--space-5)' }}>
+        <div className="alert alert-success ml-banner" role="status">
           <CheckCircle2 size={16} aria-hidden="true" />
-          <span>{feedback}</span>
+          <span style={{ flex: 1 }}>{feedback}</span>
+          <button type="button" className="ml-dismiss-btn" onClick={() => setFeedback('')} aria-label="Dismiss">
+            <X size={14} aria-hidden="true" />
+          </button>
         </div>
       )}
 
       {error && (
-        <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--space-5)' }}>
+        <div className="alert alert-error ml-banner" role="alert">
           <AlertCircle size={16} aria-hidden="true" />
           <span style={{ flex: 1 }}>{error}</span>
           <Button variant="outline" size="sm" onClick={() => fetchMyListings()}>
@@ -363,177 +327,100 @@ export default function MyListings() {
         </div>
       )}
 
-      {/* Statistics Cards */}
-      {loading ? (
-        <div className="ml-stats-grid" aria-busy="true" aria-label="Loading listing statistics">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="skeleton ml-skeleton-stat" />
-          ))}
+      <Tabs
+        items={STATUS_FILTERS.map((sf) => ({
+          key: sf.key,
+          label: sf.label,
+          count: counts[sf.key] ?? 0,
+        }))}
+        activeKey={statusFilter}
+        onChange={setStatusFilter}
+        ariaLabel="Filter by status"
+        className="ml-tabs"
+      />
+
+      <div className="ml-toolbar">
+        <div className="ml-search-wrap">
+          <Input
+            type="search"
+            icon={Search}
+            placeholder="Search your listings..."
+            aria-label="Search your listings"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onClear={() => setSearch('')}
+            clearLabel="Clear search"
+          />
         </div>
-      ) : (
-        <section className="ml-stats-grid" aria-label="Listing statistics">
-          <div className="ml-stat-card">
-            <div className="ml-stat-top">
-              <span className="ml-stat-label">Total Listings</span>
-              <span className="ml-stat-icon" aria-hidden="true">
-                <Package size={15} />
-              </span>
-            </div>
-            <strong className="ml-stat-value">{stats.total}</strong>
-          </div>
 
-          <div className="ml-stat-card">
-            <div className="ml-stat-top">
-              <span className="ml-stat-label">Active Listings</span>
-              <span className="ml-stat-icon" aria-hidden="true">
-                <CheckCircle2 size={15} />
-              </span>
-            </div>
-            <strong className="ml-stat-value">{stats.active}</strong>
-          </div>
-
-          <div className="ml-stat-card">
-            <div className="ml-stat-top">
-              <span className="ml-stat-label">Sold Listings</span>
-              <span className="ml-stat-icon" aria-hidden="true">
-                <Archive size={15} />
-              </span>
-            </div>
-            <strong className="ml-stat-value">{stats.sold}</strong>
-          </div>
-
-          <div className="ml-stat-card">
-            <div className="ml-stat-top">
-              <span className="ml-stat-label">Rented Listings</span>
-              <span className="ml-stat-icon" aria-hidden="true">
-                <RefreshCw size={15} />
-              </span>
-            </div>
-            <strong className="ml-stat-value">{stats.rented}</strong>
-          </div>
-
-          <div className="ml-stat-card">
-            <div className="ml-stat-top">
-              <span className="ml-stat-label">Inactive Listings</span>
-              <span className="ml-stat-icon" aria-hidden="true">
-                <Filter size={15} />
-              </span>
-            </div>
-            <strong className="ml-stat-value">{stats.inactive}</strong>
-          </div>
-        </section>
-      )}
-
-      {/* Search, Filter & Sort Toolbar */}
-      <section className="ml-controls-card" aria-label="Search and filter your listings">
-        <div className="ml-controls-top">
-          <div className="ml-search-wrap">
-            <Search size={16} className="ml-search-icon" aria-hidden="true" />
-            <input
-              type="search"
-              className="ml-search-input"
-              placeholder="Search by title, description, or category..."
-              aria-label="Search your listings"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            {search && (
-              <button
-                type="button"
-                className="ml-search-clear"
-                onClick={() => setSearch('')}
-                aria-label="Clear search"
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-
-          <select
-            className="field-control"
+        <div className="ml-toolbar-selects">
+          <Select
+            className="ml-select"
             aria-label="Filter by listing type"
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
           >
-            <option value="ALL">All Types</option>
-            <option value="SELL">Sell Only</option>
-            <option value="RENT">Rent Only</option>
-          </select>
+            <option value="ALL">All types</option>
+            <option value="SELL">For sale</option>
+            <option value="RENT">Rentals</option>
+          </Select>
 
-          <select
-            className="field-control"
+          <Select
+            className="ml-select"
             aria-label="Sort listings"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
           >
-            <option value="newest">Newest First</option>
-            <option value="oldest">Oldest First</option>
-            <option value="updated">Recently Updated</option>
-            <option value="price_asc">Price: Low to High</option>
-            <option value="price_desc">Price: High to Low</option>
-          </select>
-        </div>
-
-        <div className="ml-controls-bottom">
-          <div className="ml-status-tabs" role="group" aria-label="Filter by status">
-            {STATUS_FILTERS.map((sf) => (
-              <button
-                key={sf.key}
-                type="button"
-                className={`ml-status-pill ${statusFilter === sf.key ? 'active' : ''}`}
-                onClick={() => setStatusFilter(sf.key)}
-                aria-pressed={statusFilter === sf.key}
-              >
-                {sf.label}
-              </button>
-            ))}
-          </div>
+            <option value="newest">Newest</option>
+            <option value="oldest">Oldest</option>
+            <option value="updated">Updated</option>
+            <option value="price_asc">Price: Low–High</option>
+            <option value="price_desc">Price: High–Low</option>
+          </Select>
 
           {hasActiveFilters && (
             <button type="button" className="ml-reset-btn" onClick={handleResetFilters}>
-              <X size={14} aria-hidden="true" />
-              <span>Reset Filters</span>
+              Reset
             </button>
           )}
         </div>
-      </section>
+      </div>
 
-      {/* Listings Body */}
       {loading ? (
-        <div className="ml-listings-list" aria-busy="true" aria-label="Loading your listings">
+        <div className="ml-list" aria-busy="true" aria-label="Loading your listings">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="skeleton ml-skeleton-card" />
+            <div key={i} className="ml-row ml-row-skeleton">
+              <div className="skeleton ml-thumb" />
+              <div className="ml-row-skeleton-lines">
+                <div className="skeleton" style={{ height: '18px', width: '48%' }} />
+                <div className="skeleton" style={{ height: '14px', width: '30%' }} />
+              </div>
+            </div>
           ))}
         </div>
       ) : error && listings.length === 0 ? null : listings.length === 0 ? (
         <div className="empty-state">
           <div className="empty-state-icon">
-            <Package size={26} aria-hidden="true" />
+            <Package size={24} aria-hidden="true" />
           </div>
-          <h2 className="empty-state-title">You haven&apos;t created any listings yet.</h2>
+          <h2 className="empty-state-title">No listings yet</h2>
           <p className="empty-state-desc">
-            Start selling textbooks, electronics, hostel essentials, or cycles to fellow students.
+            List textbooks, electronics, cycles, or hostel gear for campus buyers.
           </p>
-          <Button variant="primary" onClick={handleNewListingClick}>
-            <Plus size={16} aria-hidden="true" />
-            <span>Create Your First Listing</span>
+          <Button variant="primary" size="md" onClick={handleNewListingClick}>
+            Post listing
           </Button>
         </div>
       ) : filteredListings.length === 0 ? (
         <div className="empty-state">
-          <div className="empty-state-icon">
-            <Filter size={24} aria-hidden="true" />
-          </div>
-          <h2 className="empty-state-title">No listings match your current filters.</h2>
-          <p className="empty-state-desc">
-            Try clearing your search or switching status and listing type filters.
-          </p>
+          <h2 className="empty-state-title">No matching listings</h2>
+          <p className="empty-state-desc">Try clearing your search or switching tabs.</p>
           <Button variant="outline" onClick={handleResetFilters}>
-            Reset Filters
+            Reset filters
           </Button>
         </div>
       ) : (
-        <div className="ml-listings-list">
+        <div className="ml-list">
           {filteredListings.map((item) => {
             const transitions = getStatusTransitions(item);
             const showImage = Boolean(item.image_url && !brokenImages[item.id]);
@@ -542,13 +429,13 @@ export default function MyListings() {
             ).toLocaleString('en-IN');
 
             return (
-              <article key={item.id} className="ml-item-card">
-                <div className="ml-item-media">
+              <article key={item.id} className="ml-row">
+                <Link to={`/product/${item.id}`} className="ml-thumb-link" tabIndex={-1} aria-hidden="true">
                   {showImage ? (
                     <img
                       src={item.image_url}
-                      alt={item.title}
-                      className="ml-item-img"
+                      alt=""
+                      className="ml-thumb"
                       loading="lazy"
                       onError={() =>
                         setBrokenImages((prev) => ({
@@ -558,100 +445,65 @@ export default function MyListings() {
                       }
                     />
                   ) : (
-                    <div className="ml-item-placeholder">
-                      <ImageIcon size={24} aria-hidden="true" />
-                      <span>No photo added</span>
+                    <div className="ml-thumb ml-thumb-placeholder">
+                      <ImageIcon size={20} />
                     </div>
                   )}
-                </div>
+                </Link>
 
-                <div className="ml-item-body">
-                  <div className="ml-item-top-row">
-                    <div>
-                      <span className="ml-item-category">{item.category}</span>
-                      <h2 className="ml-item-title">{item.title}</h2>
-                    </div>
-
-                    <div className="ml-item-badges">
-                      <Badge type={item.type.toLowerCase()}>{item.type}</Badge>
-                      <span className={`ml-status-badge ${item.status.toLowerCase()}`}>
-                        {item.status}
-                      </span>
-                      <span className={`ml-phone-badge ${item.show_phone_number ? 'shared' : ''}`}>
-                        {item.show_phone_number ? (
-                          <>
-                            <Phone size={11} aria-hidden="true" />
-                            <span>Phone Shared</span>
-                          </>
-                        ) : (
-                          <>
-                            <Lock size={11} aria-hidden="true" />
-                            <span>Chat Only</span>
-                          </>
-                        )}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="ml-item-price-row">
-                    <span className="ml-item-price">
+                <div className="ml-row-main">
+                  <div className="ml-row-info">
+                    <Link to={`/product/${item.id}`} className="ml-row-title">
+                      {item.title}
+                    </Link>
+                    <p className="ml-row-price">
                       ₹{displayPrice}
-                      {item.type === 'RENT' && (
-                        <span style={{ fontSize: '0.85rem', fontWeight: 600 }}> / day</span>
+                      {item.type === 'RENT' && <span className="ml-row-unit">/day</span>}
+                      {item.type === 'RENT' && item.deposit !== null && item.deposit !== undefined && (
+                        <span className="ml-row-deposit">
+                          {' '}· Deposit ₹{Number(item.deposit).toLocaleString('en-IN')}
+                        </span>
                       )}
-                    </span>
-                    {item.type === 'RENT' && item.deposit !== null && item.deposit !== undefined && (
-                      <span className="ml-item-deposit">
-                        Security Deposit: ₹{Number(item.deposit).toLocaleString('en-IN')}
-                      </span>
-                    )}
+                    </p>
+                    <p className="ml-row-meta">
+                      <span className={`ml-status-dot ${item.status.toLowerCase()}`} aria-hidden="true" />
+                      <span>{STATUS_LABEL[item.status] || item.status}</span>
+                      <span>·</span>
+                      <span>{item.type === 'RENT' ? 'Rental' : 'For sale'}</span>
+                      <span>·</span>
+                      <span>{item.show_phone_number ? 'Phone shared' : 'Chat only'}</span>
+                      <span>·</span>
+                      <span>{formatDateShort(item.created_at)}</span>
+                    </p>
                   </div>
 
-                  <div className="ml-item-dates">
-                    <span>Created: {formatDateShort(item.created_at)}</span>
-                    {item.updated_at && <span>Updated: {formatDateShort(item.updated_at)}</span>}
-                  </div>
+                  <div className="ml-row-actions">
+                    <Link to={`/my-listings/${item.id}/edit`} className="ml-action-link">
+                      <Pencil size={14} aria-hidden="true" />
+                      <span>Edit</span>
+                    </Link>
 
-                  <div className="ml-item-actions">
-                    <div className="ml-action-group">
-                      <Link to={`/product/${item.id}`}>
-                        <Button variant="outline" size="sm" type="button">
-                          <Eye size={14} aria-hidden="true" />
-                          <span>View Listing</span>
-                        </Button>
-                      </Link>
-                      <Link to={`/my-listings/${item.id}/edit`}>
-                        <Button variant="primary" size="sm" type="button">
-                          <Pencil size={14} aria-hidden="true" />
-                          <span>Edit Listing</span>
-                        </Button>
-                      </Link>
-                    </div>
-
-                    <div className="ml-action-group">
-                      {transitions.map((tr) => (
-                        <Button
-                          key={tr.status}
-                          variant="outline"
-                          size="sm"
-                          type="button"
-                          disabled={statusBusyId === item.id}
-                          onClick={() => handleRequestStatusChange(item, tr.status, tr.label)}
-                        >
-                          <span>{statusBusyId === item.id ? 'Updating...' : tr.label}</span>
-                        </Button>
-                      ))}
-                      <Button
-                        variant="danger"
-                        size="sm"
+                    {transitions.map((tr) => (
+                      <button
+                        key={tr.status}
                         type="button"
-                        onClick={() => setDeletePrompt(item)}
-                        aria-label={`Delete ${item.title}`}
+                        className="ml-action-btn"
+                        disabled={statusBusyId === item.id}
+                        onClick={() => handleRequestStatusChange(item, tr.status, tr.label)}
                       >
-                        <Trash2 size={14} aria-hidden="true" />
-                        <span>Delete</span>
-                      </Button>
-                    </div>
+                        {statusBusyId === item.id ? 'Updating…' : tr.label}
+                      </button>
+                    ))}
+
+                    <button
+                      type="button"
+                      className="ml-delete-btn"
+                      onClick={() => setDeletePrompt(item)}
+                      aria-label={`Delete ${item.title}`}
+                      title="Delete listing"
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
                   </div>
                 </div>
               </article>
@@ -660,10 +512,10 @@ export default function MyListings() {
         </div>
       )}
 
-      {/* Status Transition Confirmation Dialog */}
+      {/* Status Confirmation Dialog */}
       <dialog
         ref={statusDialogRef}
-        className="ml-confirm-dialog"
+        className="app-dialog"
         aria-labelledby="ml-status-dialog-title"
         onCancel={(e) => {
           e.preventDefault();
@@ -671,18 +523,18 @@ export default function MyListings() {
         }}
       >
         {statusPrompt && (
-          <div className="ml-confirm-inner">
-            <h2 id="ml-status-dialog-title" className="ml-confirm-title">
-              Confirm Status Update
+          <div className="app-dialog-inner">
+            <h2 id="ml-status-dialog-title" className="ml-dialog-title">
+              {statusPrompt.label}?
             </h2>
-            <p className="ml-confirm-body">
-              Change <strong>{statusPrompt.listing.title}</strong> to{' '}
-              <strong>{statusPrompt.nextStatus}</strong>?{' '}
+            <p className="ml-dialog-body">
+              Update <strong>{statusPrompt.listing.title}</strong> to{' '}
+              <strong>{STATUS_LABEL[statusPrompt.nextStatus] || statusPrompt.nextStatus}</strong>.{' '}
               {statusPrompt.nextStatus === 'ACTIVE'
-                ? 'This listing will appear in the public Marketplace again.'
-                : 'Sold, rented, and inactive listings are hidden from the public Marketplace while preserving your chat history.'}
+                ? 'It will appear in the marketplace again.'
+                : 'It will be hidden from the marketplace while keeping your chat history.'}
             </p>
-            <div className="ml-confirm-actions">
+            <div className="ml-dialog-actions">
               <Button
                 type="button"
                 variant="outline"
@@ -699,17 +551,17 @@ export default function MyListings() {
                 onClick={handleConfirmStatusChange}
                 disabled={Boolean(statusBusyId)}
               >
-                {statusBusyId ? 'Updating...' : statusPrompt.label}
+                {statusBusyId ? 'Updating…' : 'Confirm'}
               </Button>
             </div>
           </div>
         )}
       </dialog>
 
-      {/* Permanent Delete Confirmation Dialog */}
+      {/* Delete Confirmation Dialog */}
       <dialog
         ref={deleteDialogRef}
-        className="ml-confirm-dialog"
+        className="app-dialog"
         aria-labelledby="ml-delete-dialog-title"
         onCancel={(e) => {
           e.preventDefault();
@@ -717,14 +569,14 @@ export default function MyListings() {
         }}
       >
         {deletePrompt && (
-          <div className="ml-confirm-inner">
-            <h2 id="ml-delete-dialog-title" className="ml-confirm-title">
-              Delete &ldquo;{deletePrompt.title}&rdquo;?
+          <div className="app-dialog-inner">
+            <h2 id="ml-delete-dialog-title" className="ml-dialog-title">
+              Delete listing?
             </h2>
-            <p className="ml-confirm-body">
-              This action is <strong>permanent</strong> and cannot be undone. The listing and its attached product photograph will be permanently removed from the marketplace.
+            <p className="ml-dialog-body">
+              <strong>{deletePrompt.title}</strong> and its photo will be permanently removed.
             </p>
-            <div className="ml-confirm-actions">
+            <div className="ml-dialog-actions">
               <Button
                 type="button"
                 variant="outline"
@@ -741,8 +593,7 @@ export default function MyListings() {
                 onClick={handleConfirmDelete}
                 disabled={deleting}
               >
-                <Trash2 size={14} aria-hidden="true" />
-                <span>{deleting ? 'Deleting...' : 'Delete Listing'}</span>
+                {deleting ? 'Deleting…' : 'Delete'}
               </Button>
             </div>
           </div>

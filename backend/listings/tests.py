@@ -925,7 +925,7 @@ def _make_test_image_bytes(fmt='JPEG', size=(800, 600), color=(31, 42, 31), exif
 
 class ListingImageUploadTests(TestCase):
     def setUp(self):
-        self.media_dir = tempfile.mkdtemp(prefix='sasta_olx_test_media_')
+        self.media_dir = tempfile.mkdtemp(prefix='cu_marketplace_test_media_')
         self.override = override_settings(
             MEDIA_ROOT=self.media_dir,
             LISTING_IMAGE_UPLOAD_MAX_PER_HOUR=10,
@@ -1264,7 +1264,7 @@ class ListingImageUploadTests(TestCase):
 
 class ListingImageLifecycleConcurrencyTests(TransactionTestCase):
     def setUp(self):
-        self.media_dir = tempfile.mkdtemp(prefix='sasta_olx_conc_media_')
+        self.media_dir = tempfile.mkdtemp(prefix='cu_marketplace_conc_media_')
         self.override = override_settings(
             MEDIA_ROOT=self.media_dir,
             LISTING_IMAGE_UPLOAD_MAX_PER_HOUR=20,
@@ -1394,7 +1394,7 @@ class ListingImageLifecycleConcurrencyTests(TransactionTestCase):
 
 class MyListingsAndEditTests(TestCase):
     def setUp(self):
-        self.media_dir = tempfile.mkdtemp(prefix='sasta_olx_mylistings_')
+        self.media_dir = tempfile.mkdtemp(prefix='cu_marketplace_mylistings_')
         self.override = override_settings(MEDIA_ROOT=self.media_dir)
         self.override.enable()
         self.addCleanup(self.override.disable)
@@ -1621,7 +1621,7 @@ class MyListingsAndEditTests(TestCase):
 
 class WishlistAPITests(TestCase):
     def setUp(self):
-        self.media_dir = tempfile.mkdtemp(prefix='sasta_olx_wishlist_')
+        self.media_dir = tempfile.mkdtemp(prefix='cu_marketplace_wishlist_')
         self.override = override_settings(MEDIA_ROOT=self.media_dir)
         self.override.enable()
         self.addCleanup(self.override.disable)

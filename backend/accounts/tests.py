@@ -17,15 +17,15 @@ class EmailServiceTests(TestCase):
         sent_count = send_email(
             subject='Verify your campus email',
             recipient_email='student@cuchd.in',
-            message='Your Sasta OLX verification code is 123456.',
-            html_message='<p>Your Sasta OLX verification code is <strong>123456</strong>.</p>',
+            message='Your CUmarketplace verification code is 123456.',
+            html_message='<p>Your CUmarketplace verification code is <strong>123456</strong>.</p>',
         )
         self.assertEqual(sent_count, 1)
         self.assertEqual(len(mail.outbox), 1)
         msg = mail.outbox[0]
         self.assertEqual(msg.subject, 'Verify your campus email')
         self.assertEqual(msg.to, ['student@cuchd.in'])
-        self.assertIn('Sasta OLX', msg.from_email)
+        self.assertIn('CUmarketplace', msg.from_email)
         self.assertEqual(len(msg.alternatives), 1)
         self.assertEqual(msg.alternatives[0][1], 'text/html')
 
@@ -286,7 +286,7 @@ class StudentVerificationTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
 
         sent_mail = mail.outbox[0]
-        self.assertEqual(sent_mail.subject, 'Sasta OLX — Verify Your University Email')
+        self.assertEqual(sent_mail.subject, 'CUmarketplace — Verify Your University Email')
         self.assertEqual(sent_mail.to, ['22bcs1001@cuchd.in'])
         self.assertEqual(len(sent_mail.alternatives), 1)
         html_body = sent_mail.alternatives[0][0]
@@ -609,7 +609,7 @@ class PublicSellerProfileTests(TestCase):
         self.assertTrue(data['is_student_verified'])
         self.assertEqual(data['university'], {'name': 'Chandigarh University'})
         self.assertRegex(data['member_since'], r'^\d{4}-\d{2}$')
-        self.assertEqual(data['listing_stats'], {'active': 0, 'for_sale': 0, 'for_rent': 0})
+        self.assertEqual(data['listing_stats'], {'active': 0, 'for_sale': 0, 'for_rent': 0, 'sold': 0})
 
         # Never leaks private account fields or PII
         raw = str(data)
@@ -706,7 +706,7 @@ class PublicSellerProfileTests(TestCase):
             res = self.client.get(f'/api/accounts/sellers/{self.seller.id}/')
         self.assertEqual(res.status_code, 200)
         stats = res.json()['listing_stats']
-        self.assertEqual(stats, {'active': 2, 'for_sale': 1, 'for_rent': 1})
+        self.assertEqual(stats, {'active': 2, 'for_sale': 1, 'for_rent': 1, 'sold': 1})
         self.assertEqual(stats['active'], stats['for_sale'] + stats['for_rent'])
 
         # Status transition and deletion update counts live
@@ -714,14 +714,14 @@ class PublicSellerProfileTests(TestCase):
         s1.save(update_fields=['status'])
         self.assertEqual(
             self.client.get(f'/api/accounts/sellers/{self.seller.id}/').json()['listing_stats'],
-            {'active': 1, 'for_sale': 0, 'for_rent': 1},
+            {'active': 1, 'for_sale': 0, 'for_rent': 1, 'sold': 2},
         )
         s1.status = self.Listing.Status.ACTIVE
         s1.save(update_fields=['status'])
         r1.delete()
         self.assertEqual(
             self.client.get(f'/api/accounts/sellers/{self.seller.id}/').json()['listing_stats'],
-            {'active': 1, 'for_sale': 1, 'for_rent': 0},
+            {'active': 1, 'for_sale': 1, 'for_rent': 0, 'sold': 1},
         )
 
         # Inactive university clears public verification badge & university consistently across Profile + Marketplace
@@ -843,7 +843,7 @@ class PasswordRecoveryTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         sent = mail.outbox[0]
         self.assertEqual(sent.to, ['recover.verified@gmail.com'])
-        self.assertEqual(sent.subject, 'Reset your Sasta OLX password')
+        self.assertEqual(sent.subject, 'Reset your CUmarketplace password')
         self.assertIn('http://localhost:5173/reset-password#uid=', sent.body)
         self.assertNotIn('evil-attacker.com', sent.body)
         self.assertNotIn('OldPassword123!', sent.body)
@@ -919,7 +919,7 @@ class PasswordRecoveryTests(TestCase):
             self.assertEqual(inactive_google.status_code, 401)
 
     @override_settings(
-        FRONTEND_URL='https://app.sastaolx.in',
+        FRONTEND_URL='https://app.cumarketplace.in',
         DEBUG=False,
         PASSWORD_RESET_EMAIL_COOLDOWN_SECONDS=60,
         PASSWORD_RESET_MAX_EMAILS_PER_HOUR=2,
@@ -1102,7 +1102,7 @@ class PasswordRecoveryTests(TestCase):
 
         # Confirmation email sent without password/token leaks
         self.assertEqual(len(mail.outbox), 1)
-        self.assertEqual(mail.outbox[0].subject, 'Your Sasta OLX password has been changed')
+        self.assertEqual(mail.outbox[0].subject, 'Your CUmarketplace password has been changed')
         self.assertNotIn('NewStrongPassword#2026', mail.outbox[0].body)
         self.assertNotIn(token, mail.outbox[0].body)
 

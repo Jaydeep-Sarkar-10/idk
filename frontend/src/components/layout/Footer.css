@@ -1,114 +1,308 @@
+/* ==========================================================================
+   CUmarketplace Campus Skyline Footer with Section Division Animation
+   - Deep crimson/burgundy body inspired by illustrated hill skyline dividers
+   - SVG campus skyline rises into view smoothly when scrolled into viewport
+   - Gentle ambient float on balloon, cloud, and campus accents
+   ========================================================================== */
+
 .site-footer {
-  background-color: var(--color-footer-bg);
-  color: var(--color-footer-link);
-  border-top: 1px solid var(--color-footer-border);
-  padding: var(--space-8) 0;
+  --footer-bg-top: #5A0D18;
+  --footer-bg-bottom: #33060D;
+  --footer-skyline-color: #5A0D18;
+  --footer-text: #FFFFFF;
+  --footer-text-muted: rgba(255, 232, 236, 0.74);
+  --footer-border: rgba(255, 255, 255, 0.14);
+
   margin-top: auto;
+  padding: 0;
+  border-top: none;
+  background: transparent;
+  overflow: hidden;
+}
+
+:root[data-theme="dark"] .site-footer {
+  --footer-bg-top: #4A0C16;
+  --footer-bg-bottom: #200409;
+  --footer-skyline-color: #6B1322;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .site-footer {
+    --footer-bg-top: #4A0C16;
+    --footer-bg-bottom: #200409;
+    --footer-skyline-color: #6B1322;
+  }
+}
+
+/* Skyline SVG Divider */
+.footer-skyline-wrap {
+  position: relative;
+  width: 100%;
+  line-height: 0;
+  margin-bottom: -1px;
+  color: var(--footer-skyline-color);
+  overflow: hidden;
+}
+
+.footer-skyline-svg {
+  display: block;
+  width: 100%;
+  height: clamp(88px, 11vw, 152px);
+}
+
+.footer-skyline-wrap.is-embedded .footer-skyline-svg {
+  height: clamp(64px, 7.5vw, 108px);
+}
+
+/* Division reveal animation — triggered cleanly by IntersectionObserver */
+.skyline-layer,
+.skyline-accent-bike,
+.skyline-accent-books {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  transition: transform 780ms cubic-bezier(0.22, 1, 0.36, 1), opacity 620ms ease;
+}
+
+.skyline-hill-back {
+  transform: translateY(34px);
+  opacity: 0;
+}
+
+.skyline-buildings {
+  transform: translateY(48px);
+  opacity: 0;
+  transition-delay: 80ms;
+}
+
+.skyline-hill-front {
+  transform: translateY(24px);
+  opacity: 0.4;
+  transition-delay: 140ms;
+}
+
+.skyline-accent-bike {
+  transform: translate(-24px, 32px) rotate(-8deg);
+  opacity: 0;
+  transition-delay: 240ms;
+}
+
+.skyline-accent-books {
+  transform: translate(24px, 32px) rotate(12deg);
+  opacity: 0;
+  transition-delay: 280ms;
+}
+
+.site-footer.is-revealed .skyline-hill-back,
+.site-footer.is-revealed .skyline-buildings,
+.site-footer.is-revealed .skyline-hill-front {
+  transform: translateY(0);
+  opacity: 1;
+}
+
+.site-footer.is-revealed .skyline-accent-bike {
+  transform: translate(0, 0) rotate(-5deg);
+  opacity: 1;
+}
+
+.site-footer.is-revealed .skyline-accent-books {
+  transform: translate(0, 0) rotate(6deg);
+  opacity: 1;
+}
+
+/* Gentle continuous ambient motion on balloon and cloud */
+.skyline-float-balloon {
+  animation: footer-balloon-float 5.5s ease-in-out infinite alternate;
+  transform-origin: center;
+}
+
+.skyline-drift-cloud {
+  animation: footer-cloud-drift 14s ease-in-out infinite alternate;
+}
+
+@keyframes footer-balloon-float {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(-9px);
+  }
+}
+
+@keyframes footer-cloud-drift {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(36px);
+  }
+}
+
+/* Footer Solid Crimson Body */
+.site-footer-body {
+  background: linear-gradient(180deg, var(--footer-bg-top) 0%, var(--footer-bg-bottom) 100%);
+  color: var(--footer-text);
+  padding-block: var(--space-10) var(--space-8);
+}
+
+.site-footer--embedded .site-footer-body {
+  padding: var(--space-8) var(--space-6) var(--space-6);
 }
 
 .site-footer-inner {
   display: flex;
   flex-direction: column;
+  gap: var(--space-8);
+}
+
+.site-footer-grid {
+  display: grid;
+  grid-template-columns: 1.5fr repeat(3, minmax(0, 1fr));
+  gap: var(--space-8);
+  align-items: start;
+}
+
+.site-footer--embedded .site-footer-grid {
+  grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr));
   gap: var(--space-6);
 }
 
-@media (min-width: 768px) {
-  .site-footer-inner {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-  }
+.site-footer-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 520ms ease, transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.site-footer.is-revealed .site-footer-col {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.site-footer.is-revealed .site-footer-col:nth-child(2) {
+  transition-delay: 80ms;
+}
+
+.site-footer.is-revealed .site-footer-col:nth-child(3) {
+  transition-delay: 140ms;
+}
+
+.site-footer.is-revealed .site-footer-col:nth-child(4) {
+  transition-delay: 200ms;
 }
 
 .site-footer-brand {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  align-items: baseline;
+  gap: 0.45rem;
 }
 
-.site-footer-logo {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: fit-content;
+.site-footer-brand-cu {
+  font-family: 'Panchang', var(--font-heading);
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #FF6B7B;
 }
 
-.site-footer-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  background-color: var(--color-footer-mark-bg);
-  border: 1px solid var(--color-footer-mark-border);
-  color: var(--color-footer-mark-text);
-  font-family: var(--font-heading);
-  font-weight: 800;
-  font-size: var(--font-size-sm);
-}
-
-.site-footer-name {
-  font-family: var(--font-heading);
-  font-size: var(--font-size-lg);
-  font-weight: 800;
-  color: var(--color-footer-title);
+.site-footer-brand-sub {
+  font-family: 'Panchang', var(--font-heading);
+  font-size: 0.85rem;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  color: #FFFFFF;
 }
 
 .site-footer-tagline {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-footer-tagline);
-}
-
-.site-footer-disclaimer {
   font-size: var(--font-size-xs);
-  color: var(--color-footer-muted);
+  color: var(--footer-text-muted);
+  max-width: 260px;
+  line-height: 1.5;
 }
 
-.site-footer-nav {
+.site-footer-pills {
+  font-size: 0.6875rem;
+  letter-spacing: 0.12em;
+  color: rgba(255, 180, 190, 0.9);
+}
+
+.site-footer-heading {
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #FFFFFF;
+}
+
+.site-footer-list {
+  list-style: none;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-}
-
-@media (min-width: 768px) {
-  .site-footer-nav {
-    align-items: flex-end;
-  }
-}
-
-.site-footer-link-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-2);
 }
 
 .site-footer-link {
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  color: var(--color-footer-link);
-  min-height: 24px;
-  display: inline-flex;
-  align-items: center;
-  transition: color var(--transition-fast);
-}
-
-.site-footer-legal-link {
   font-size: var(--font-size-xs);
-  color: var(--color-footer-legal-link);
-  font-weight: 600;
+  color: var(--footer-text-muted);
+  transition: color var(--transition-fast);
+  word-break: break-word;
 }
 
 .site-footer-link:hover {
-  color: var(--color-accent-strong);
+  color: #FFFFFF;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-.site-footer-link:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 3px;
-  border-radius: var(--radius-xs);
+.site-footer-bottom {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--footer-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.site-footer-copy {
+  font-size: var(--font-size-xs);
+  color: var(--footer-text-muted);
+  letter-spacing: 0.03em;
+}
+
+/* Responsive */
+@media (max-width: 960px) {
+  .site-footer-grid,
+  .site-footer--embedded .site-footer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-6);
+  }
+}
+
+@media (max-width: 560px) {
+  .site-footer-grid,
+  .site-footer--embedded .site-footer-grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-5);
+  }
+
+  .footer-skyline-svg {
+    height: 76px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skyline-layer,
+  .skyline-accent-bike,
+  .skyline-accent-books,
+  .site-footer-col {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .skyline-float-balloon,
+  .skyline-drift-cloud {
+    animation: none !important;
+  }
 }

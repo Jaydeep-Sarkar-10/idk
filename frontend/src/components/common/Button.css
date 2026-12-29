@@ -2,23 +2,17 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: 6px;
   border-radius: var(--radius-md);
   font-family: var(--font-body);
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.2;
   white-space: nowrap;
   border: 1px solid transparent;
   transition:
     background-color var(--transition-fast),
     color var(--transition-fast),
-    border-color var(--transition-fast),
-    box-shadow var(--transition-fast),
-    transform var(--transition-fast);
-}
-
-.btn:active:not(:disabled) {
-  transform: translateY(1px);
+    border-color var(--transition-fast);
 }
 
 .btn:disabled {
@@ -28,21 +22,26 @@
 
 /* Sizes */
 .btn-size-sm {
-  min-height: 36px;
-  padding: 6px 12px;
+  min-height: 32px;
+  padding: 4px 12px;
   font-size: var(--font-size-xs);
 }
 
 .btn-size-md {
-  min-height: 42px;
-  padding: 9px 16px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 16px;
   font-size: var(--font-size-sm);
 }
 
 .btn-size-lg {
   min-height: 48px;
-  padding: 12px 22px;
-  font-size: var(--font-size-base);
+  padding: 12px 24px;
+  font-size: var(--font-size-sm);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 /* Variants */
@@ -58,37 +57,34 @@
 }
 
 .btn-secondary {
-  background-color: var(--color-accent-soft);
+  background-color: var(--color-bg-subtle);
   color: var(--color-text-main);
-  border-color: var(--color-secondary-border);
+  border-color: var(--color-border-strong);
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background-color: var(--color-bg-subtle);
-  border-color: var(--color-primary);
+  background-color: var(--color-border);
 }
 
 .btn-accent {
   background-color: var(--color-primary);
   color: var(--color-primary-foreground);
   border-color: var(--color-primary);
-  box-shadow: var(--shadow-xs);
 }
 
 .btn-accent:hover:not(:disabled) {
   background-color: var(--color-primary-hover);
-  box-shadow: var(--shadow-sm);
 }
 
 .btn-outline {
   background-color: var(--color-bg-surface);
   color: var(--color-text-main);
-  border-color: var(--color-secondary-border);
+  border-color: var(--color-border-strong);
 }
 
 .btn-outline:hover:not(:disabled) {
-  background-color: var(--color-bg-subtle);
-  border-color: var(--color-primary);
+  background-color: var(--color-hover);
+  border-color: var(--color-text-muted);
 }
 
 .btn-danger {
@@ -109,6 +105,6 @@
 }
 
 .btn-ghost:hover:not(:disabled) {
-  background-color: var(--color-bg-subtle);
+  background-color: var(--color-hover);
   color: var(--color-text-main);
 }

@@ -1,3 +1,4 @@
+from django.db.models import Q
 from rest_framework import generics, status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.pagination import PageNumberPagination
@@ -5,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import HasAcceptedCurrentLegalAgreements
+from chat.models import Message
 from .models import Notification
 from .permissions import IsActiveAuthenticatedUser
 from .serializers import MARKETPLACE_TYPES, MESSAGE_TYPES, NotificationSerializer
@@ -85,8 +87,21 @@ class NotificationUnreadCountView(PrivateNotificationHeadersMixin, APIView):
     permission_classes = [IsActiveAuthenticatedUser, HasAcceptedCurrentLegalAgreements]
 
     def get(self, request):
+        unread_count = get_unread_notification_count(request.user.id)
+        unread_message_count = (
+            Message.objects.filter(
+                Q(conversation__buyer_id=request.user.id)
+                | Q(conversation__seller_id=request.user.id),
+                is_read=False,
+            )
+            .exclude(sender_id=request.user.id)
+            .count()
+        )
         return Response(
-            {'unread_count': get_unread_notification_count(request.user.id)},
+            {
+                'unread_count': unread_count,
+                'unread_message_count': unread_message_count,
+            },
             status=status.HTTP_200_OK,
         )
 

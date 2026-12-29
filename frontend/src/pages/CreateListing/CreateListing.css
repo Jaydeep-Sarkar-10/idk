@@ -1,6 +1,5 @@
 .create-listing-page {
-  max-width: 660px;
-  padding-block: var(--space-8) var(--space-16);
+  padding-block: var(--space-6) var(--space-16);
 }
 
 .create-listing-header {
@@ -8,11 +7,7 @@
 }
 
 .create-listing-eyebrow {
-  display: inline-block;
-  font-size: var(--font-size-xs);
-  font-weight: 700;
-  color: var(--color-accent-strong);
-  margin-bottom: var(--space-1);
+  display: none;
 }
 
 .create-listing-title {
@@ -42,7 +37,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-radius: var(--radius-md);
   background-color: var(--color-bg-surface);
   border: 1px solid var(--color-border);
@@ -65,7 +60,7 @@
 .create-step-badge {
   width: 24px;
   height: 24px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-sm);
   background-color: var(--color-bg-subtle);
   color: var(--color-text-muted);
   display: inline-flex;
@@ -73,6 +68,7 @@
   justify-content: center;
   font-size: var(--font-size-xs);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 
@@ -96,9 +92,8 @@
 .listing-form-card {
   background-color: var(--color-bg-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   padding: var(--space-6);
-  box-shadow: var(--shadow-sm);
 }
 
 @media (min-width: 640px) {
@@ -116,7 +111,7 @@
 .form-step {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-4);
 }
 
 .form-step-heading {
@@ -175,7 +170,7 @@
   border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius-lg);
   background-color: var(--color-bg-base);
-  padding: var(--space-8) var(--space-5);
+  padding: var(--space-8) var(--space-4);
   text-align: center;
 }
 
@@ -210,7 +205,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: var(--space-5);
+  padding-top: var(--space-4);
   border-top: 1px solid var(--color-border);
 }
 
@@ -222,6 +217,7 @@
   .create-steps-list {
     grid-template-columns: 1fr;
   }
+
   .type-choice-grid,
   .pricing-two-col {
     grid-template-columns: 1fr;
@@ -230,11 +226,11 @@
 
 /* Contact Preferences */
 .contact-prefs-card {
-  margin-top: var(--space-5);
+  margin-top: var(--space-4);
   background-color: var(--color-bg-base);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: var(--space-5);
+  padding: var(--space-4);
 }
 
 .contact-prefs-title {
@@ -299,9 +295,9 @@
 .contact-pref-privacy-note {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
   margin-top: var(--space-3);
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-radius: var(--radius-md);
   background-color: var(--color-bg-subtle);
   border: 1px solid var(--color-secondary-border);
@@ -319,7 +315,7 @@
 .contact-profile-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   font-size: var(--font-size-xs);
   font-weight: 700;
   color: var(--color-primary);
@@ -362,15 +358,15 @@
   transition: transform 0.2s ease;
 }
 
-.contact-switch input:checked + .contact-switch-slider {
+.contact-switch input:checked+.contact-switch-slider {
   background-color: var(--color-primary);
 }
 
-.contact-switch input:checked + .contact-switch-slider::before {
+.contact-switch input:checked+.contact-switch-slider::before {
   transform: translateX(20px);
 }
 
-.contact-switch input:focus-visible + .contact-switch-slider {
+.contact-switch input:focus-visible+.contact-switch-slider {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
@@ -405,15 +401,15 @@
 
 .upload-dropzone {
   border: 2px dashed var(--color-border-strong);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   background-color: var(--color-bg-base);
-  padding: var(--space-8) var(--space-5);
+  padding: var(--space-8) var(--space-4);
   text-align: center;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
 }
 
 .upload-dropzone.dragging {
-  border-color: var(--color-gold);
+  border-color: var(--color-primary);
   background-color: var(--color-accent-soft);
 }
 

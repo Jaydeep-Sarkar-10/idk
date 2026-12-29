@@ -7,7 +7,7 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Initialize auth state cleanly, attempting coordinated refresh-cookie recovery if access_token expired
+  // Initialize auth state cleanly, attempting coordinated refresh-cookie recovery if access_token expired.
   useEffect(() => {
     let active = true;
     const initAuth = async () => {
@@ -67,7 +67,9 @@ export const AuthProvider = ({ children }) => {
   const logout = async () => {
     try {
       const token = localStorage.getItem('access_token');
-      await authAPI.logout(token);
+      if (token) {
+        await authAPI.logout(token);
+      }
     } catch (err) {
       console.error('Logout error', err);
     } finally {
@@ -111,8 +113,8 @@ export const AuthProvider = ({ children }) => {
     const handleInvalidated = () => {
       clearLocalSession();
     };
-    window.addEventListener('sasta:session-invalidated', handleInvalidated);
-    return () => window.removeEventListener('sasta:session-invalidated', handleInvalidated);
+    window.addEventListener('cu-marketplace:session-invalidated', handleInvalidated);
+    return () => window.removeEventListener('cu-marketplace:session-invalidated', handleInvalidated);
   }, [clearLocalSession]);
 
   return (

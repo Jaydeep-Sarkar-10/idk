@@ -165,11 +165,11 @@ class NotificationAuthAndManagementTests(TestCase):
 
         self.client.force_authenticate(user=self.user_a)
 
-        # Unread count uses 2 bounded queries (1 legal agreement check + 1 count) and matches 13 unread notifications
-        with self.assertNumQueries(2):
+        # Unread count uses 3 bounded queries (1 legal check + 1 notif count + 1 unread chat message count)
+        with self.assertNumQueries(3):
             count_res = self.client.get('/api/notifications/unread-count/')
         self.assertEqual(count_res.status_code, 200)
-        self.assertEqual(count_res.json(), {'unread_count': 13})
+        self.assertEqual(count_res.json(), {'unread_count': 13, 'unread_message_count': 1})
 
         # List uses 3 bounded queries (1 legal agreement check + COUNT + SELECT) and defaults to page_size=20, capped at 50
         with self.assertNumQueries(3):

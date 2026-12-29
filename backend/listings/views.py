@@ -114,6 +114,15 @@ class ListingListCreateView(generics.ListCreateAPIView):
         if category and category.upper() != 'ALL':
             queryset = queryset.filter(category__iexact=category)
 
+        # Filter by condition
+        condition = params.get('condition', '').strip().upper()
+        if condition and condition != 'ALL':
+            valid_conditions = {choice[0] for choice in Listing.Condition.choices}
+            if condition in valid_conditions:
+                queryset = queryset.filter(condition=condition)
+            else:
+                raise ValidationError({'condition': 'Invalid condition filter value.'})
+
         # Filter by listing_type (accept listing_type or type alias)
         listing_type = (params.get('listing_type') or params.get('type') or '').strip().upper()
         if listing_type and listing_type != 'ALL':

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { api } from '../../services/api';
-import { Button } from '../../components/common/Button';
+import { Button, Input, Select, PageHeader } from '../../components/common';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  ArrowLeft,
   Search,
   X,
   SlidersHorizontal,
@@ -36,6 +37,7 @@ export default function Marketplace() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [showAllCategories, setShowAllCategories] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -44,6 +46,7 @@ export default function Marketplace() {
   const rawCatParam = searchParams.get('cat') || 'ALL';
   const isTypeShorthand = rawCatParam.toUpperCase() === 'RENT' || rawCatParam.toUpperCase() === 'SELL';
   const activeCategory = isTypeShorthand ? 'ALL' : rawCatParam;
+  const activeCondition = (searchParams.get('condition') || 'ALL').trim().toUpperCase();
   const rawTypeParam = searchParams.get('type');
   const filterType = rawTypeParam
     ? rawTypeParam.toUpperCase()
@@ -135,6 +138,7 @@ export default function Marketplace() {
             page: currentPage,
             page_size: PAGE_SIZE,
             category: activeCategory,
+            condition: activeCondition,
             listing_type: filterType,
             search: urlSearch,
             min_price: urlMinPrice,
@@ -234,13 +238,23 @@ export default function Marketplace() {
     return () => {
       controller.abort();
     };
-  }, [activeCategory, filterType, urlSearch, urlMinPrice, urlMaxPrice, urlSort, currentPage, retryNonce, setSearchParams]);
+  }, [activeCategory, activeCondition, filterType, urlSearch, urlMinPrice, urlMaxPrice, urlSort, currentPage, retryNonce, setSearchParams]);
 
   const handleCategorySelect = (catName) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       if (catName === 'ALL') next.delete('cat');
       else next.set('cat', catName);
+      next.delete('page');
+      return next;
+    });
+  };
+
+  const handleConditionSelect = (nextCondition) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (nextCondition === 'ALL') next.delete('condition');
+      else next.set('condition', nextCondition);
       next.delete('page');
       return next;
     });
@@ -311,12 +325,10 @@ export default function Marketplace() {
   };
 
   const totalPages = Math.ceil(totalCount / PAGE_SIZE);
-  const rangeStart = totalCount === 0 || products.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
-  const rangeEnd =
-    totalCount === 0 || products.length === 0 ? 0 : Math.min(totalCount, rangeStart + products.length - 1);
 
   const hasActiveFilters =
     activeCategory !== 'ALL' ||
+    activeCondition !== 'ALL' ||
     filterType !== 'ALL' ||
     Boolean(urlSearch) ||
     Boolean(urlMinPrice) ||
@@ -326,25 +338,30 @@ export default function Marketplace() {
   const resultSummaryText = useMemo(() => {
     if (loading) return 'Loading listings...';
     if (error) return 'Unable to load listing count';
-    if (totalCount === 0) return '0 listings found';
     const noun = totalCount === 1 ? 'listing' : 'listings';
-    return `${totalCount.toLocaleString('en-IN')} ${noun} found · Showing ${rangeStart}–${rangeEnd} of ${totalCount.toLocaleString('en-IN')}`;
-  }, [loading, error, totalCount, rangeStart, rangeEnd]);
+    return `${totalCount.toLocaleString('en-IN')} ${noun}`;
+  }, [loading, error, totalCount]);
 
   const pageHeading =
-    filterType === 'RENT' ? 'Campus Rentals' : filterType === 'SELL' ? 'Campus Buy & Sell' : 'Marketplace';
+    filterType === 'RENT' ? 'Rent' : filterType === 'SELL' ? 'Buy' : 'Marketplace';
+
+  const selectedCatIndex = categories.findIndex(
+    (c) => c.name.toLowerCase() === activeCategory.toLowerCase()
+  );
+  const effectiveShowAllCategories = showAllCategories || selectedCatIndex >= 6;
+  const visibleCategories = effectiveShowAllCategories ? categories : categories.slice(0, 6);
 
   return (
     <div className="container marketplace-page" ref={resultsTopRef}>
-      <div className="marketplace-top-bar">
-        <div>
-          <h1 className="marketplace-heading">{pageHeading}</h1>
-          <p className="marketplace-subheading" aria-live="polite">
-            {resultSummaryText}
-          </p>
-        </div>
+      <Link to="/" className="marketplace-back-link">
+        <ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" />
+        <span>Home</span>
+      </Link>
 
-        <div className="marketplace-top-actions">
+      <PageHeader
+        title={pageHeading}
+        subtitle={resultSummaryText}
+        actions={
           <button
             type="button"
             className="mobile-filter-toggle"
@@ -352,18 +369,42 @@ export default function Marketplace() {
             aria-controls="marketplace-filters-panel"
             onClick={() => setMobileFiltersOpen((prev) => !prev)}
           >
-            <SlidersHorizontal size={16} aria-hidden="true" />
+            <SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
             <span>Filters</span>
-            {mobileFiltersOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+            {mobileFiltersOpen ? <ChevronUp size={15} strokeWidth={1.75} /> : <ChevronDown size={15} strokeWidth={1.75} />}
           </button>
+        }
+      />
 
-          <Link to="/sell" className="marketplace-sell-cta">
-            <Button variant="primary" size="sm">
-              Post a Listing
-            </Button>
-          </Link>
-        </div>
-      </div>
+      <nav className="tabs-bar mp-type-tabs" aria-label="Marketplace sections">
+        <button
+          type="button"
+          className={`tab-item ${filterType === 'ALL' ? 'active' : ''}`}
+          aria-pressed={filterType === 'ALL'}
+          onClick={() => handleTypeSelect('ALL')}
+        >
+          All
+        </button>
+        <button
+          type="button"
+          className={`tab-item ${filterType === 'SELL' ? 'active' : ''}`}
+          aria-pressed={filterType === 'SELL'}
+          onClick={() => handleTypeSelect('SELL')}
+        >
+          Buy
+        </button>
+        <button
+          type="button"
+          className={`tab-item ${filterType === 'RENT' ? 'active' : ''}`}
+          aria-pressed={filterType === 'RENT'}
+          onClick={() => handleTypeSelect('RENT')}
+        >
+          Rent
+        </button>
+        <Link to="/requests" className="tab-item">
+          Requests
+        </Link>
+      </nav>
 
       {/* Mobile Category Quick Pills */}
       <div className="mobile-category-bar" aria-label="Quick category filter">
@@ -404,80 +445,66 @@ export default function Marketplace() {
             )}
           </div>
 
+          <div className="filter-group">
+            <span className="filter-label">Condition</span>
+            <div className="mp-condition-tiles" role="group" aria-label="Item condition">
+              {[
+                { value: 'ALL', label: 'All' },
+                { value: 'NEW', label: 'New' },
+                { value: 'LIKE_NEW', label: 'Like new' },
+                { value: 'GOOD', label: 'Good' },
+                { value: 'FAIR', label: 'Fair' },
+              ].map((tile) => (
+                <button
+                  key={tile.value}
+                  type="button"
+                  className={`mp-tile-btn ${activeCondition === tile.value ? 'active' : ''}`}
+                  aria-pressed={activeCondition === tile.value}
+                  onClick={() => handleConditionSelect(tile.value)}
+                >
+                  {tile.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <search className="filter-group">
             <label htmlFor="mp-search" className="filter-label">
               Search
             </label>
-            <div className="search-box">
-              <Search size={15} className="search-box-icon" aria-hidden="true" />
-              <input
-                id="mp-search"
-                type="search"
-                placeholder="Title or keyword..."
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-              />
-              {searchInput && (
-                <button
-                  type="button"
-                  onClick={handleClearSearch}
-                  className="clear-search-btn"
-                  aria-label="Clear search"
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              )}
-            </div>
+            <Input
+              id="mp-search"
+              type="search"
+              icon={Search}
+              placeholder="Title or keyword..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              onClear={handleClearSearch}
+              clearLabel="Clear search"
+            />
           </search>
-
-          <div className="filter-group">
-            <span className="filter-label">Listing Type</span>
-            <div className="type-segmented" role="group" aria-label="Listing type">
-              <button
-                type="button"
-                className={`type-seg-btn ${filterType === 'ALL' ? 'active' : ''}`}
-                onClick={() => handleTypeSelect('ALL')}
-              >
-                All
-              </button>
-              <button
-                type="button"
-                className={`type-seg-btn ${filterType === 'SELL' ? 'active' : ''}`}
-                onClick={() => handleTypeSelect('SELL')}
-              >
-                Buy
-              </button>
-              <button
-                type="button"
-                className={`type-seg-btn ${filterType === 'RENT' ? 'active' : ''}`}
-                onClick={() => handleTypeSelect('RENT')}
-              >
-                Rent
-              </button>
-            </div>
-          </div>
 
           <div className="filter-group">
             <span className="filter-label">Price Range (₹)</span>
             <div className="price-range-inputs">
-              <input
+              <Input
                 type="number"
                 min="0"
                 placeholder="Min"
                 aria-label="Minimum price"
-                className="field-control price-range-input"
+                className="price-range-input"
                 value={minPriceInput}
                 onChange={(e) => setMinPriceInput(e.target.value)}
               />
               <span className="price-range-sep" aria-hidden="true">
                 –
               </span>
-              <input
+              <Input
                 type="number"
                 min="0"
                 placeholder="Max"
                 aria-label="Maximum price"
-                className="field-control price-range-input"
+                className="price-range-input"
                 value={maxPriceInput}
                 onChange={(e) => setMaxPriceInput(e.target.value)}
               />
@@ -488,20 +515,20 @@ export default function Marketplace() {
             <label htmlFor="mp-sort" className="filter-label">
               Sort By
             </label>
-            <select
+            <Select
               id="mp-sort"
-              className="field-control sort-select"
+              className="sort-select"
               value={urlSort}
               onChange={(e) => handleSortChange(e.target.value)}
             >
               <option value="newest">Newest First</option>
               <option value="lowest_price">Price: Low to High</option>
               <option value="highest_price">Price: High to Low</option>
-            </select>
+            </Select>
           </div>
 
           <div className="filter-group">
-            <span className="filter-label">Categories ({categories.length})</span>
+            <span className="filter-label">Categories</span>
             <div className="category-filter-list">
               <button
                 type="button"
@@ -510,7 +537,7 @@ export default function Marketplace() {
               >
                 <span>All Categories</span>
               </button>
-              {categories.map((c) => {
+              {visibleCategories.map((c) => {
                 const isSelected = activeCategory.toLowerCase() === c.name.toLowerCase();
                 return (
                   <button
@@ -523,6 +550,15 @@ export default function Marketplace() {
                   </button>
                 );
               })}
+              {categories.length > 6 && (
+                <button
+                  type="button"
+                  className="cat-toggle-btn"
+                  onClick={() => setShowAllCategories((prev) => !prev)}
+                >
+                  {effectiveShowAllCategories ? 'Show less' : `Show ${categories.length - 6} more`}
+                </button>
+              )}
             </div>
           </div>
         </aside>
@@ -658,7 +694,7 @@ export default function Marketplace() {
               </p>
               <div className="empty-actions">
                 <Link to="/sell">
-                  <Button variant="primary">Post a Listing</Button>
+                  <Button variant="primary" size="md">Post listing</Button>
                 </Link>
                 {hasActiveFilters && (
                   <Button variant="outline" onClick={resetAllFilters}>

@@ -178,7 +178,7 @@ const Signup = () => {
             S
           </div>
           <h1 className="auth-title">Create your account</h1>
-          <p className="auth-subtitle">Join the Sasta OLX campus marketplace</p>
+          <p className="auth-subtitle">Join CUmarketplace for Chandigarh University</p>
         </div>
 
         {(error || legalLoadError) && (

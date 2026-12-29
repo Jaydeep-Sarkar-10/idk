@@ -25,6 +25,7 @@ class ListingSerializer(serializers.ModelSerializer):
     seller_username = serializers.CharField(source='seller.username', read_only=True)
     seller_verified = serializers.SerializerMethodField()
     seller_university = serializers.SerializerMethodField()
+    condition_display = serializers.CharField(source='get_condition_display', read_only=True)
     phone_contact_available = serializers.SerializerMethodField()
     image = serializers.FileField(write_only=True, required=False, allow_null=True)
     remove_image = serializers.BooleanField(write_only=True, required=False, default=False)
@@ -41,6 +42,9 @@ class ListingSerializer(serializers.ModelSerializer):
             'title',
             'description',
             'category',
+            'condition',
+            'condition_display',
+            'pickup_location',
             'listing_type',
             'price',
             'rental_price',
@@ -60,6 +64,7 @@ class ListingSerializer(serializers.ModelSerializer):
             'seller_username',
             'seller_verified',
             'seller_university',
+            'condition_display',
             'phone_contact_available',
             'image_url',
             'created_at',
@@ -121,6 +126,9 @@ class ListingSerializer(serializers.ModelSerializer):
         if not cleaned:
             raise serializers.ValidationError('Category cannot be empty.')
         return cleaned
+
+    def validate_pickup_location(self, value):
+        return value.strip() if value else ''
 
     def validate(self, attrs):
         instance = getattr(self, 'instance', None)
@@ -345,6 +353,9 @@ class WishlistItemSerializer(serializers.ModelSerializer):
     saved_at = serializers.DateTimeField(source='created_at', read_only=True)
     title = serializers.SerializerMethodField()
     category = serializers.SerializerMethodField()
+    condition = serializers.SerializerMethodField()
+    condition_display = serializers.SerializerMethodField()
+    pickup_location = serializers.SerializerMethodField()
     listing_type = serializers.CharField(source='listing.listing_type', read_only=True)
     price = serializers.SerializerMethodField()
     rental_price = serializers.SerializerMethodField()
@@ -359,6 +370,9 @@ class WishlistItemSerializer(serializers.ModelSerializer):
             'listing_id',
             'title',
             'category',
+            'condition',
+            'condition_display',
+            'pickup_location',
             'listing_type',
             'price',
             'rental_price',
@@ -398,6 +412,21 @@ class WishlistItemSerializer(serializers.ModelSerializer):
         if self._is_restricted_inactive(obj):
             return None
         return obj.listing.category
+
+    def get_condition(self, obj):
+        if self._is_restricted_inactive(obj):
+            return None
+        return obj.listing.condition
+
+    def get_condition_display(self, obj):
+        if self._is_restricted_inactive(obj):
+            return None
+        return obj.listing.get_condition_display()
+
+    def get_pickup_location(self, obj):
+        if self._is_restricted_inactive(obj):
+            return None
+        return obj.listing.pickup_location
 
     def get_price(self, obj):
         if not self._is_available(obj) or obj.listing.price is None:
