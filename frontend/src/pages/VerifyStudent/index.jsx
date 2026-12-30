@@ -303,7 +303,7 @@ export default function VerifyStudent() {
             </div>
             <h1 className="verify-student-title">Verify Your University Email</h1>
             <p className="verify-student-subtitle">
-              Keep Sasta OLX trusted and student-exclusive. Verify your official campus inbox once to sell, post requests, and chat.
+              Keep CUmarketplace trusted and student-exclusive. Verify your official campus inbox once to sell, post requests, and chat.
             </p>
           </div>
 

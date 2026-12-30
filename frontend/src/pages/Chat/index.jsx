@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { chatAPI } from '../../api/chat';
 import { Button } from '../../components/common/Button';
@@ -35,6 +35,7 @@ export default function Chat() {
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [wsStatus, setWsStatus] = useState('disconnected');
+  const [presenceMap, setPresenceMap] = useState({});
   const [searchFilter, setSearchFilter] = useState('');
 
   // Modal for initiating new conversation with student ID
@@ -45,7 +46,9 @@ export default function Chat() {
   const [brokenThumbUrls, setBrokenThumbUrls] = useState({});
 
   const wsRef = useRef(null);
+  const activeOtherUserIdRef = useRef(null);
   const reconnectTimeoutRef = useRef(null);
+  const presenceIntervalRef = useRef(null);
   const reconnectAttemptsRef = useRef(0);
   const messagesEndRef = useRef(null);
   const newChatDialogRef = useRef(null);
@@ -79,6 +82,15 @@ export default function Chat() {
         setErrorConversations(null);
         const data = await chatAPI.getConversations();
         setConversations(data);
+        setPresenceMap((prev) => {
+          const next = { ...prev };
+          data.forEach((c) => {
+            if (c.other_user?.id != null && typeof c.other_user.is_online === 'boolean') {
+              next[c.other_user.id] = c.other_user.is_online;
+            }
+          });
+          return next;
+        });
 
         const targetId = selectConvId || searchParams.get('conv') || searchParams.get('conversationId');
         if (targetId) {
@@ -143,7 +155,7 @@ export default function Chat() {
           setConversations((prev) =>
             prev.map((c) => (c.id === activeConvId ? { ...c, unread_count: 0 } : c))
           );
-          window.dispatchEvent(new CustomEvent('sasta:chat-activity'));
+          window.dispatchEvent(new CustomEvent('cu-marketplace:chat-activity'));
         }
       } catch (err) {
         if (isMounted) {
@@ -161,6 +173,10 @@ export default function Chat() {
       isMounted = false;
     };
   }, [activeConvId]);
+
+  useEffect(() => {
+    activeOtherUserIdRef.current = activeConversation?.other_user?.id ?? null;
+  }, [activeConversation?.other_user?.id]);
 
   // 3. Manage WebSocket lifecycle for active conversation
   useEffect(() => {
@@ -197,13 +213,38 @@ export default function Chat() {
           }
           setWsStatus('connected');
           reconnectAttemptsRef.current = 0;
+          socket.send(JSON.stringify({ type: 'presence_subscribe' }));
+          if (presenceIntervalRef.current) clearInterval(presenceIntervalRef.current);
+          presenceIntervalRef.current = setInterval(() => {
+            if (socket.readyState === WebSocket.OPEN) {
+              socket.send(JSON.stringify({ type: 'presence_ping' }));
+            }
+          }, 25000);
         };
 
         socket.onmessage = (event) => {
           if (isCancelled) return;
           try {
             const data = JSON.parse(event.data);
-            if (data.type === 'chat_message' && data.message) {
+            if (data.type === 'presence_snapshot' && Array.isArray(data.online_user_ids)) {
+              const onlineSet = new Set(data.online_user_ids.map(Number));
+              const otherId = activeOtherUserIdRef.current;
+              setPresenceMap((prev) => {
+                const next = { ...prev };
+                if (otherId != null) {
+                  next[otherId] = onlineSet.has(Number(otherId));
+                }
+                onlineSet.forEach((uid) => {
+                  next[uid] = true;
+                });
+                return next;
+              });
+            } else if (data.type === 'presence' && data.user_id != null) {
+              setPresenceMap((prev) => ({
+                ...prev,
+                [Number(data.user_id)]: Boolean(data.is_online),
+              }));
+            } else if (data.type === 'chat_message' && data.message) {
               const newMsg = data.message;
 
               setMessages((prev) => {
@@ -223,7 +264,7 @@ export default function Chat() {
                   return c;
                 })
               );
-              window.dispatchEvent(new CustomEvent('sasta:chat-activity'));
+              window.dispatchEvent(new CustomEvent('cu-marketplace:chat-activity'));
             } else if (data.type === 'error') {
               console.warn('WebSocket message error:', data.error);
               if (data.code === 'legal_agreement_required') {
@@ -246,6 +287,10 @@ export default function Chat() {
         };
 
         socket.onclose = (event) => {
+          if (presenceIntervalRef.current) {
+            clearInterval(presenceIntervalRef.current);
+            presenceIntervalRef.current = null;
+          }
           if (isCancelled) return;
           setWsStatus('disconnected');
 
@@ -291,6 +336,10 @@ export default function Chat() {
 
     return () => {
       isCancelled = true;
+      if (presenceIntervalRef.current) {
+        clearInterval(presenceIntervalRef.current);
+        presenceIntervalRef.current = null;
+      }
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
       }
@@ -320,7 +369,7 @@ export default function Chat() {
         setIsSending(false);
       }
     } else {
-      setMessagesError('Real-time connection is currently disconnected. Reconnecting...');
+      setMessagesError('Chat connection lost. Reconnecting...');
     }
   };
 
@@ -408,6 +457,11 @@ export default function Chat() {
 
   return (
     <div className="container chat-container">
+      <Link to="/" className="chat-home-link">
+        <ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" />
+        <span>Home</span>
+      </Link>
+
       <div className="chat-shell">
         {/* LEFT INBOX */}
         <aside
@@ -483,6 +537,12 @@ export default function Chat() {
               {filteredConversations.map((conv) => {
                 const isActive = activeConversation?.id === conv.id;
                 const otherUser = conv.other_user?.username || 'Student';
+                const otherUserId = conv.other_user?.id;
+                const isOtherOnline = Boolean(
+                  otherUserId != null
+                    ? (presenceMap[otherUserId] ?? conv.other_user?.is_online)
+                    : false
+                );
                 const initial = otherUser.charAt(0).toUpperCase();
                 const latestMsg = conv.latest_message;
 
@@ -494,8 +554,15 @@ export default function Chat() {
                       onClick={() => handleSelectConversation(conv)}
                       aria-current={isActive ? 'true' : undefined}
                     >
-                      <div className="chat-avatar" aria-hidden="true">
-                        {initial}
+                      <div className="chat-avatar-wrap">
+                        <div className="chat-avatar" aria-hidden="true">
+                          {initial}
+                        </div>
+                        <span
+                          className={`chat-presence-dot ${isOtherOnline ? 'online' : 'offline'}`}
+                          title={isOtherOnline ? 'Online' : 'Offline'}
+                          aria-label={isOtherOnline ? 'Online' : 'Offline'}
+                        />
                       </div>
                       <div className="chat-thread-content">
                         <div className="chat-thread-top">
@@ -569,13 +636,27 @@ export default function Chat() {
                     <span className="chat-header-username">
                       {activeConversation.other_user?.username || 'Student'}
                     </span>
-                    <span className="chat-header-status" aria-live="polite">
-                      <span className={`status-dot ${wsStatus}`} aria-hidden="true" />
-                      {wsStatus === 'connected' && 'Online · Real-time'}
-                      {wsStatus === 'connecting' && 'Connecting...'}
-                      {wsStatus === 'reconnecting' && 'Reconnecting...'}
-                      {wsStatus === 'disconnected' && 'Offline'}
-                    </span>
+                    {(() => {
+                      const otherId = activeConversation.other_user?.id;
+                      const isOtherOnline = Boolean(
+                        otherId != null
+                          ? (presenceMap[otherId] ?? activeConversation.other_user?.is_online)
+                          : false
+                      );
+                      const dotClass =
+                        wsStatus === 'connected'
+                          ? (isOtherOnline ? 'online' : 'offline')
+                          : wsStatus;
+                      return (
+                        <span className="chat-header-status" aria-live="polite">
+                          <span className={`status-dot ${dotClass}`} aria-hidden="true" />
+                          {wsStatus === 'connected' && (isOtherOnline ? 'Online' : 'Offline')}
+                          {wsStatus === 'connecting' && 'Connecting...'}
+                          {wsStatus === 'reconnecting' && 'Reconnecting...'}
+                          {wsStatus === 'disconnected' && 'Offline'}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
 

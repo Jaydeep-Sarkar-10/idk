@@ -158,7 +158,7 @@ const Login = () => {
           <p className="auth-subtitle">
             {pendingGoogle
               ? 'Accept our legal terms to finish creating your Google-linked student account'
-              : 'Log in to your Sasta OLX student account'}
+              : 'Log in to your CUmarketplace student account'}
           </p>
         </div>
 
@@ -172,7 +172,7 @@ const Login = () => {
         {pendingGoogle ? (
           <form onSubmit={handleCompleteGoogleSignup} className="legal-pending-panel">
             <div className="legal-pending-banner">
-              Your Google account is not yet registered on Sasta OLX. Please review and confirm our Terms of Service
+              Your Google account is not yet registered on CUmarketplace. Please review and confirm our Terms of Service
               and Privacy Policy before creating your account.
             </div>
 

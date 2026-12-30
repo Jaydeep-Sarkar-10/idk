@@ -1,0 +1,176 @@
+/* ==========================================================================
+   Subtle Interactive 9-Flap Crimson Backdrop (Secondary Atmospheric Detail)
+   - Quiet, restrained contrast so foreground UI & listings stay primary focus
+   - Gentle GPU-friendly mouse-proximity louver reaction via rAF CSS vars
+   - Works cleanly in both light mode (#F5F5F5) and dark mode (#141416)
+   ========================================================================== */
+
+.fluted-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  background-color: #F5F5F5;
+}
+
+.fluted-strip {
+  position: relative;
+  height: 100%;
+  opacity: var(--flute-opacity, 0.78);
+  will-change: opacity;
+  background:
+    linear-gradient(90deg,
+      rgba(255, 255, 255, calc(0.45 + var(--flute-glow) * 0.35)) 0%,
+      rgba(255, 255, 255, 0) 14%,
+      rgba(0, 0, 0, 0) 84%,
+      rgba(46, 46, 48, calc(0.08 + var(--flute-glow) * 0.08)) 100%),
+    linear-gradient(var(--flute-angle),
+      rgba(226, 66, 46, calc(0.58 + var(--flute-glow) * 0.32)) 0%,
+      rgba(197, 29, 52, calc(0.48 + var(--flute-glow) * 0.3)) var(--flute-tip),
+      rgba(176, 22, 42, calc(0.32 + var(--flute-glow) * 0.22)) var(--flute-red),
+      rgba(224, 152, 162, calc(0.22 + var(--flute-glow) * 0.14)) var(--flute-deep),
+      rgba(245, 245, 245, 0) var(--flute-base),
+      rgba(245, 245, 245, 0) 100%);
+  border-left: 1px solid rgba(255, 255, 255, calc(0.55 + var(--flute-glow) * 0.35));
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 var(--flute-deep),
+    transparent var(--flute-base)
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 var(--flute-deep),
+    transparent var(--flute-base)
+  );
+}
+
+.fluted-strip.is-center {
+  background:
+    linear-gradient(90deg,
+      rgba(255, 255, 255, calc(0.4 + var(--flute-glow) * 0.3)) 0%,
+      rgba(255, 255, 255, 0) 14%,
+      rgba(0, 0, 0, 0) 84%,
+      rgba(46, 46, 48, calc(0.06 + var(--flute-glow) * 0.06)) 100%),
+    linear-gradient(var(--flute-angle),
+      rgba(226, 66, 46, calc(0.42 + var(--flute-glow) * 0.28)) 0%,
+      rgba(197, 29, 52, calc(0.28 + var(--flute-glow) * 0.22)) var(--flute-red),
+      rgba(245, 245, 245, 0) var(--flute-base),
+      rgba(245, 245, 245, 0) 100%);
+}
+
+/* Soft monochrome film grain over the flaps */
+.fluted-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='1.4' intercept='-0.2'/%3E%3CfeFuncG type='linear' slope='1.4' intercept='-0.2'/%3E%3CfeFuncB type='linear' slope='1.4' intercept='-0.2'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.14'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 180px 180px;
+  pointer-events: none;
+}
+
+/* Dark Mode — Quiet obsidian glass flaps with subtle interactive crimson edge */
+:root[data-theme="dark"] .fluted-backdrop {
+  background-color: #111113;
+}
+
+:root[data-theme="dark"] .fluted-strip {
+  background:
+    linear-gradient(90deg,
+      rgba(255, 224, 228, calc(0.04 + var(--flute-glow) * 0.08)) 0%,
+      rgba(255, 255, 255, 0) 12%,
+      rgba(0, 0, 0, 0) 86%,
+      rgba(0, 0, 0, 0.34) 100%),
+    linear-gradient(var(--flute-angle),
+      rgba(220, 68, 48, calc(0.42 + var(--flute-glow) * 0.38)) 0%,
+      rgba(197, 29, 52, calc(0.34 + var(--flute-glow) * 0.32)) var(--flute-tip),
+      rgba(148, 22, 38, calc(0.24 + var(--flute-glow) * 0.24)) var(--flute-red),
+      rgba(56, 10, 16, calc(0.28 + var(--flute-glow) * 0.18)) var(--flute-deep),
+      rgba(17, 17, 19, 0) var(--flute-base),
+      rgba(17, 17, 19, 0) 100%);
+  border-left: 1px solid rgba(255, 255, 255, calc(0.03 + var(--flute-glow) * 0.06));
+}
+
+:root[data-theme="dark"] .fluted-strip.is-center {
+  background:
+    linear-gradient(90deg,
+      rgba(255, 224, 228, calc(0.03 + var(--flute-glow) * 0.07)) 0%,
+      rgba(255, 255, 255, 0) 12%,
+      rgba(0, 0, 0, 0) 86%,
+      rgba(0, 0, 0, 0.3) 100%),
+    linear-gradient(var(--flute-angle),
+      rgba(220, 68, 48, calc(0.28 + var(--flute-glow) * 0.22)) 0%,
+      rgba(155, 22, 38, calc(0.18 + var(--flute-glow) * 0.16)) var(--flute-red),
+      rgba(17, 17, 19, 0) var(--flute-base),
+      rgba(17, 17, 19, 0) 100%);
+}
+
+:root[data-theme="dark"] .fluted-backdrop::after {
+  opacity: 0.42;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .fluted-backdrop {
+    background-color: #111113;
+  }
+
+  :root:not([data-theme]) .fluted-strip {
+    background:
+      linear-gradient(90deg,
+        rgba(255, 224, 228, calc(0.04 + var(--flute-glow) * 0.08)) 0%,
+        rgba(255, 255, 255, 0) 12%,
+        rgba(0, 0, 0, 0) 86%,
+        rgba(0, 0, 0, 0.34) 100%),
+      linear-gradient(var(--flute-angle),
+        rgba(220, 68, 48, calc(0.42 + var(--flute-glow) * 0.38)) 0%,
+        rgba(197, 29, 52, calc(0.34 + var(--flute-glow) * 0.32)) var(--flute-tip),
+        rgba(148, 22, 38, calc(0.24 + var(--flute-glow) * 0.24)) var(--flute-red),
+        rgba(56, 10, 16, calc(0.28 + var(--flute-glow) * 0.18)) var(--flute-deep),
+        rgba(17, 17, 19, 0) var(--flute-base),
+        rgba(17, 17, 19, 0) 100%);
+    border-left: 1px solid rgba(255, 255, 255, calc(0.03 + var(--flute-glow) * 0.06));
+  }
+
+  :root:not([data-theme]) .fluted-strip.is-center {
+    background:
+      linear-gradient(90deg,
+        rgba(255, 224, 228, calc(0.03 + var(--flute-glow) * 0.07)) 0%,
+        rgba(255, 255, 255, 0) 12%,
+        rgba(0, 0, 0, 0) 86%,
+        rgba(0, 0, 0, 0.3) 100%),
+      linear-gradient(var(--flute-angle),
+        rgba(220, 68, 48, calc(0.28 + var(--flute-glow) * 0.22)) 0%,
+        rgba(155, 22, 38, calc(0.18 + var(--flute-glow) * 0.16)) var(--flute-red),
+        rgba(17, 17, 19, 0) var(--flute-base),
+        rgba(17, 17, 19, 0) 100%);
+  }
+
+  :root:not([data-theme]) .fluted-backdrop::after {
+    opacity: 0.42;
+  }
+}
+
+.app-shell {
+  position: relative;
+}
+
+.app-shell> :not(.fluted-backdrop) {
+  position: relative;
+  z-index: 1;
+}
+
+@media (max-width: 768px) {
+  .fluted-backdrop {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .fluted-strip:nth-child(even) {
+    display: none;
+  }
+}

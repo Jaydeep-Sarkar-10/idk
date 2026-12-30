@@ -20,6 +20,12 @@ class Listing(models.Model):
         RENTED = 'RENTED', 'Rented'
         INACTIVE = 'INACTIVE', 'Inactive'
 
+    class Condition(models.TextChoices):
+        NEW = 'NEW', 'New'
+        LIKE_NEW = 'LIKE_NEW', 'Like new'
+        GOOD = 'GOOD', 'Good'
+        FAIR = 'FAIR', 'Fair'
+
     seller = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -28,6 +34,17 @@ class Listing(models.Model):
     title = models.CharField(max_length=255)
     description = models.TextField()
     category = models.CharField(max_length=100)
+    condition = models.CharField(
+        max_length=20,
+        choices=Condition.choices,
+        blank=True,
+        default='',
+    )
+    pickup_location = models.CharField(
+        max_length=120,
+        blank=True,
+        default='',
+    )
     listing_type = models.CharField(
         max_length=10,
         choices=ListingType.choices
@@ -97,6 +114,8 @@ class Listing(models.Model):
             errors['description'] = 'Description cannot be empty.'
         if not self.category or not self.category.strip():
             errors['category'] = 'Category is required.'
+        if self.pickup_location:
+            self.pickup_location = self.pickup_location.strip()
 
         if self.listing_type == self.ListingType.SELL:
             if self.price is None:

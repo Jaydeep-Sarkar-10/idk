@@ -3,10 +3,6 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   BadgeCheck,
-  CalendarDays,
-  Package,
-  ShoppingBag,
-  Store,
   Search,
   X,
   AlertCircle,
@@ -14,7 +10,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { api } from '../../services/api';
-import { Button } from '../../components/common/Button';
+import { Button, Input, Select, Tabs } from '../../components/common';
 import ListingCard from '../../components/ListingCard';
 import Pagination from '../../components/Pagination';
 import './SellerProfile.css';
@@ -33,17 +29,15 @@ function parsePageParam(rawValue) {
 }
 
 function formatMemberSince(rawMemberSince) {
-  if (!rawMemberSince || typeof rawMemberSince !== 'string') return 'Campus member';
-  const match = rawMemberSince.trim().match(/^(\d{4})-(\d{2})$/);
-  if (!match) return rawMemberSince;
-  const year = Number.parseInt(match[1], 10);
-  const month = Number.parseInt(match[2], 10);
-  if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) {
-    return rawMemberSince;
-  }
-  const utcDate = new Date(Date.UTC(year, month - 1, 1));
-  return utcDate.toLocaleDateString('en-US', {
-    month: 'long',
+  if (!rawMemberSince || typeof rawMemberSince !== 'string') return null;
+  const trimmed = rawMemberSince.trim();
+  const ymMatch = trimmed.match(/^(\d{4})-(\d{2})$/);
+  const date = ymMatch
+    ? new Date(Date.UTC(Number(ymMatch[1]), Number(ymMatch[2]) - 1, 1))
+    : new Date(trimmed);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
     year: 'numeric',
     timeZone: 'UTC',
   });
@@ -386,61 +380,42 @@ export default function SellerProfile() {
   }, [activeSeller, listingsLoading, listingsError, totalCount, rangeStart, rangeEnd]);
 
   const sellerInitial = activeSeller?.username?.charAt(0).toUpperCase() || 'S';
+  const memberSinceLabel = activeSeller ? formatMemberSince(activeSeller.member_since) : null;
 
   return (
     <div className="container seller-profile-page">
-      <div className="sp-top-nav">
-        <button type="button" className="sp-back-btn" onClick={handleBack}>
-          <ArrowLeft size={16} aria-hidden="true" />
-          <span>Back</span>
-        </button>
-        <Link to="/marketplace" className="sp-marketplace-crumb">
-          Browse Marketplace
-        </Link>
-      </div>
+      <button type="button" className="sp-back-btn" onClick={handleBack}>
+        <ArrowLeft size={15} aria-hidden="true" />
+        <span>Back</span>
+      </button>
 
       {profileLoading ? (
-        <>
-          <div className="sp-header-skeleton" aria-busy="true" aria-label="Loading seller profile">
-            <div className="sp-skeleton-row">
-              <div className="skeleton sp-avatar-skeleton" />
-              <div className="sp-header-lines">
-                <div className="skeleton" style={{ height: '28px', width: '210px', maxWidth: '75%' }} />
-                <div className="skeleton" style={{ height: '18px', width: '260px', maxWidth: '85%' }} />
-                <div className="skeleton" style={{ height: '14px', width: '160px' }} />
-              </div>
+        <div className="sp-header" aria-busy="true" aria-label="Loading seller profile">
+          <div className="sp-identity-wrap">
+            <div className="skeleton sp-avatar-skeleton" />
+            <div className="sp-header-lines">
+              <div className="skeleton" style={{ height: '24px', width: '180px' }} />
+              <div className="skeleton" style={{ height: '14px', width: '260px', maxWidth: '80%' }} />
             </div>
           </div>
-
-          <div className="sp-stats-grid">
-            {[0, 1, 2].map((idx) => (
-              <div key={idx} className="sp-stat-skeleton">
-                <div className="skeleton" style={{ height: '14px', width: '48%' }} />
-                <div className="skeleton" style={{ height: '30px', width: '34%', marginTop: '10px' }} />
-              </div>
-            ))}
-          </div>
-        </>
+        </div>
       ) : sellerNotFound ? (
-        <div className="empty-state sp-state-card" role="status">
+        <div className="empty-state" role="status">
           <div className="empty-state-icon">
-            <UserRound size={26} aria-hidden="true" />
+            <UserRound size={24} aria-hidden="true" />
           </div>
-          <h1 className="empty-state-title">This seller profile is unavailable.</h1>
+          <h1 className="empty-state-title">Seller profile unavailable</h1>
           <p className="empty-state-desc">
-            The requested seller profile may have been removed or is not publicly available.
+            This profile may have been removed or is not publicly available.
           </p>
           <Link to="/marketplace">
-            <Button variant="primary">Back to Marketplace</Button>
+            <Button variant="primary">Back to marketplace</Button>
           </Link>
         </div>
       ) : profileError ? (
-        <div className="empty-state sp-state-card" role="alert">
-          <div
-            className="empty-state-icon"
-            style={{ backgroundColor: 'var(--color-danger-bg)', color: 'var(--color-danger)' }}
-          >
-            <AlertCircle size={26} aria-hidden="true" />
+        <div className="empty-state" role="alert">
+          <div className="empty-state-icon">
+            <AlertCircle size={24} aria-hidden="true" />
           </div>
           <h1 className="empty-state-title">Unable to load seller profile</h1>
           <p className="empty-state-desc">{profileError}</p>
@@ -449,143 +424,97 @@ export default function SellerProfile() {
               Retry
             </Button>
             <Link to="/marketplace">
-              <Button variant="outline">Back to Marketplace</Button>
+              <Button variant="outline">Back to marketplace</Button>
             </Link>
           </div>
         </div>
       ) : activeSeller ? (
         <>
-          <header className="sp-header-card">
+          <header className="sp-header">
             <div className="sp-identity-wrap">
               <div className="sp-avatar" aria-hidden="true">
                 {sellerInitial}
               </div>
               <div className="sp-identity-copy">
-                <div className="sp-eyebrow">Campus Seller Profile</div>
                 <h1 className="sp-username">{activeSeller.username}</h1>
-
-                <div className="sp-badges-row">
+                <p className="sp-meta-line">
                   {activeSeller.is_student_verified ? (
-                    <span className="sp-verified-badge">
+                    <span className="sp-verified-inline">
                       <BadgeCheck size={14} aria-hidden="true" />
-                      <span>University Email Verified</span>
+                      <span>Verified student</span>
                     </span>
                   ) : (
-                    <span className="sp-unverified-label">Registered Student Seller</span>
+                    <span>Student seller</span>
                   )}
-
                   {activeSeller.university?.name && (
-                    <span className="sp-uni-pill">{activeSeller.university.name}</span>
+                    <span>· {activeSeller.university.name}</span>
                   )}
-                </div>
-
-                <div className="sp-member-since">
-                  <CalendarDays size={14} aria-hidden="true" />
-                  <span>Member since {formatMemberSince(activeSeller.member_since)}</span>
-                </div>
+                  {memberSinceLabel && <span>· Joined {memberSinceLabel}</span>}
+                </p>
               </div>
             </div>
 
-            <div className="sp-privacy-caption">
-              Open any listing below for product details, chat, or listing-specific contact options.
+            <div className="sp-inline-stats" aria-label="Seller listing counts">
+              <div className="sp-inline-stat">
+                <strong>{activeSeller.listing_stats?.active ?? 0}</strong>
+                <span>Active</span>
+              </div>
+              <div className="sp-inline-stat">
+                <strong>{activeSeller.listing_stats?.for_sale ?? 0}</strong>
+                <span>For sale</span>
+              </div>
+              <div className="sp-inline-stat">
+                <strong>{activeSeller.listing_stats?.for_rent ?? 0}</strong>
+                <span>For rent</span>
+              </div>
+              <div className="sp-inline-stat">
+                <strong>{activeSeller.listing_stats?.sold ?? 0}</strong>
+                <span>Sold</span>
+              </div>
             </div>
           </header>
 
-          <section className="sp-stats-grid" aria-label="Seller active listing summary">
-            <div className="sp-stat-card">
-              <div className="sp-stat-top">
-                <span className="sp-stat-label">Active Listings</span>
-                <Package size={18} className="sp-stat-icon" aria-hidden="true" />
-              </div>
-              <div className="sp-stat-value">{activeSeller.listing_stats?.active ?? 0}</div>
-            </div>
+          <section className="sp-listings-section" ref={listingsSectionRef} aria-label="Seller listings">
+            <Tabs
+              items={[
+                { key: 'ALL', label: 'All' },
+                { key: 'SELL', label: 'For sale' },
+                { key: 'RENT', label: 'For rent' },
+              ]}
+              activeKey={filterType}
+              onChange={handleTypeSelect}
+              ariaLabel="Filter by listing type"
+              className="sp-tabs"
+            />
 
-            <div className="sp-stat-card">
-              <div className="sp-stat-top">
-                <span className="sp-stat-label">For Sale</span>
-                <ShoppingBag size={18} className="sp-stat-icon" aria-hidden="true" />
+            <div className="sp-toolbar">
+              <div className="sp-search-wrap">
+                <Input
+                  type="search"
+                  icon={Search}
+                  placeholder="Search this seller's listings..."
+                  aria-label="Search seller's listings"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  onClear={handleClearSearch}
+                  clearLabel="Clear search"
+                />
               </div>
-              <div className="sp-stat-value">{activeSeller.listing_stats?.for_sale ?? 0}</div>
-            </div>
 
-            <div className="sp-stat-card">
-              <div className="sp-stat-top">
-                <span className="sp-stat-label">For Rent</span>
-                <Store size={18} className="sp-stat-icon" aria-hidden="true" />
-              </div>
-              <div className="sp-stat-value">{activeSeller.listing_stats?.for_rent ?? 0}</div>
-            </div>
-          </section>
-
-          <section className="sp-listings-section" ref={listingsSectionRef} aria-labelledby="sp-listings-heading">
-            <div className="sp-listings-bar">
-              <div>
-                <h2 id="sp-listings-heading" className="sp-section-heading">
-                  Available Listings
-                </h2>
-                <p className="sp-result-summary" aria-live="polite">
+              <div className="sp-toolbar-right">
+                <span className="sp-result-summary" aria-live="polite">
                   {resultSummary}
-                </p>
-              </div>
-
-              <div className="sp-controls-row">
-                <div className="sp-type-tabs" role="group" aria-label="Filter by listing type">
-                  <button
-                    type="button"
-                    className={`sp-type-tab ${filterType === 'ALL' ? 'active' : ''}`}
-                    onClick={() => handleTypeSelect('ALL')}
-                  >
-                    All Listings
-                  </button>
-                  <button
-                    type="button"
-                    className={`sp-type-tab ${filterType === 'SELL' ? 'active' : ''}`}
-                    onClick={() => handleTypeSelect('SELL')}
-                  >
-                    For Sale
-                  </button>
-                  <button
-                    type="button"
-                    className={`sp-type-tab ${filterType === 'RENT' ? 'active' : ''}`}
-                    onClick={() => handleTypeSelect('RENT')}
-                  >
-                    For Rent
-                  </button>
-                </div>
-
-                <div className="sp-search-sort-wrap">
-                  <div className="sp-search-box">
-                    <Search size={15} className="sp-search-icon" aria-hidden="true" />
-                    <input
-                      type="search"
-                      placeholder="Search seller's listings..."
-                      aria-label="Search seller's listings"
-                      value={searchInput}
-                      onChange={(e) => setSearchInput(e.target.value)}
-                    />
-                    {searchInput && (
-                      <button
-                        type="button"
-                        onClick={handleClearSearch}
-                        className="sp-clear-search-btn"
-                        aria-label="Clear search"
-                      >
-                        <X size={14} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-
-                  <select
-                    aria-label="Sort seller listings"
-                    className="field-control sp-sort-select"
-                    value={urlSort}
-                    onChange={(e) => handleSortChange(e.target.value)}
-                  >
-                    <option value="newest">Newest First</option>
-                    <option value="lowest_price">Price: Low to High</option>
-                    <option value="highest_price">Price: High to Low</option>
-                  </select>
-                </div>
+                </span>
+                <Select
+                  aria-label="Sort seller listings"
+                  className="sp-sort-select"
+                  value={urlSort}
+                  onChange={(e) => handleSortChange(e.target.value)}
+                >
+                  <option value="newest">Newest</option>
+                  <option value="lowest_price">Price: Low–High</option>
+                  <option value="highest_price">Price: High–Low</option>
+                </Select>
               </div>
             </div>
 

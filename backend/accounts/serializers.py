@@ -78,10 +78,12 @@ class PublicSellerSerializer(serializers.ModelSerializer):
         active = int(stats.get('active') or 0)
         for_sale = int(stats.get('for_sale') or 0)
         for_rent = int(stats.get('for_rent') or 0)
+        sold = int(stats.get('sold') or 0)
         return {
             'active': active,
             'for_sale': for_sale,
             'for_rent': for_rent,
+            'sold': sold,
         }
 
 

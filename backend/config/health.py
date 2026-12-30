@@ -32,8 +32,8 @@ class HealthReadyView(APIView):
             with connection.cursor() as cursor:
                 cursor.execute('SELECT 1')
                 cursor.fetchone()
-            cache.set('sasta_olx:health_probe', '1', timeout=5)
-            if cache.get('sasta_olx:health_probe') != '1':
+            cache.set('cu_marketplace:health_probe', '1', timeout=5)
+            if cache.get('cu_marketplace:health_probe') != '1':
                 raise RuntimeError('Cache probe failed')
         except Exception:
             response = Response({'status': 'unavailable'}, status=status.HTTP_503_SERVICE_UNAVAILABLE)

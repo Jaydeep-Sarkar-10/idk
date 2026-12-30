@@ -2,11 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Heart,
-  ShoppingBag,
   Search,
-  Filter,
-  ArrowRight,
-  Trash2,
   Package,
   Image as ImageIcon,
   AlertCircle,
@@ -15,9 +11,7 @@ import {
 } from 'lucide-react';
 import { listingsAPI } from '../../api/listings';
 import { useWishlist } from '../../context/useWishlist';
-import { Button } from '../../components/common/Button';
-import { Badge } from '../../components/common/Badge';
-import '../MyListings/MyListings.css';
+import { Button, Badge, Input, Select, Tabs, PageHeader } from '../../components/common';
 import './Wishlist.css';
 
 const AVAILABILITY_FILTERS = [
@@ -28,7 +22,7 @@ const AVAILABILITY_FILTERS = [
 
 const getUnavailableStatusLabel = (statusValue) => {
   if (statusValue === 'SOLD') return 'Sold';
-  if (statusValue === 'RENTED') return 'Currently Rented';
+  if (statusValue === 'RENTED') return 'Rented';
   return 'Unavailable';
 };
 
@@ -36,7 +30,7 @@ const formatSavedDate = (iso) => {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 };
 
 export default function Wishlist() {
@@ -72,7 +66,7 @@ export default function Wishlist() {
         navigate('/login', { state: { from: '/wishlist' }, replace: true });
         return;
       }
-      setError(err?.detail || err?.error || 'Unable to load your Wishlist. Please try again.');
+      setError(err?.detail || err?.error || 'Unable to load your saved items.');
     } finally {
       if (seq === requestSeqRef.current) {
         setLoading(false);
@@ -97,7 +91,7 @@ export default function Wishlist() {
           navigate('/login', { state: { from: '/wishlist' }, replace: true });
           return;
         }
-        setError(err?.detail || err?.error || 'Unable to load your Wishlist. Please try again.');
+        setError(err?.detail || err?.error || 'Unable to load your saved items.');
       })
       .finally(() => {
         if (active && seq === requestSeqRef.current) {
@@ -110,10 +104,10 @@ export default function Wishlist() {
     };
   }, [navigate]);
 
-  const availableCount = useMemo(
-    () => items.filter((item) => item.is_available).length,
-    [items]
-  );
+  const counts = useMemo(() => {
+    const available = items.filter((item) => item.is_available).length;
+    return { ALL: items.length, AVAILABLE: available, UNAVAILABLE: items.length - available };
+  }, [items]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -136,9 +130,7 @@ export default function Wishlist() {
     };
 
     return [...list].sort((a, b) => {
-      if (sortBy === 'oldest') {
-        return new Date(a.saved_at) - new Date(b.saved_at);
-      }
+      if (sortBy === 'oldest') return new Date(a.saved_at) - new Date(b.saved_at);
       if (sortBy === 'price_asc' || sortBy === 'price_desc') {
         const pa = getNumericPrice(a);
         const pb = getNumericPrice(b);
@@ -170,7 +162,7 @@ export default function Wishlist() {
     const result = await removeFromWishlist(entry.listing_id);
     if (result.ok) {
       setItems((prev) => prev.filter((it) => it.listing_id !== entry.listing_id));
-      setFeedback(`Removed "${entry.title || 'item'}" from your Wishlist.`);
+      setFeedback(`Removed "${entry.title || 'item'}".`);
     } else if (result.error) {
       setError(result.error);
     }
@@ -178,41 +170,28 @@ export default function Wishlist() {
 
   return (
     <div className="container wishlist-page">
-      <header className="wishlist-header">
-        <div>
-          <span className="wishlist-eyebrow">
-            <Heart size={13} aria-hidden="true" />
-            <span>Your Collection</span>
-          </span>
-          <h1 className="wishlist-title">My Wishlist</h1>
-          <p className="wishlist-subtitle">
-            Keep track of the campus finds you&apos;re interested in.
-          </p>
-        </div>
-
-        <div className="wishlist-header-right">
-          {!loading && !error && (
-            <div className="wishlist-counts" aria-label="Wishlist summary">
-              <span className="wishlist-count-pill">{items.length} Saved</span>
-              <span className="wishlist-count-pill">{availableCount} Available</span>
-            </div>
-          )}
-          <Link to="/marketplace" className="wishlist-shop-btn">
-            <ShoppingBag size={15} aria-hidden="true" />
-            <span>Continue Shopping</span>
+      <PageHeader
+        title="Saved items"
+        subtitle={!loading && !error ? `${counts.ALL} saved · ${counts.AVAILABLE} available` : undefined}
+        actions={
+          <Link to="/marketplace" className="wl-browse-link">
+            Browse marketplace
           </Link>
-        </div>
-      </header>
+        }
+      />
 
       {feedback && (
-        <div className="alert alert-success" role="status" style={{ marginBottom: 'var(--space-5)' }}>
+        <div className="alert alert-success wl-banner" role="status">
           <CheckCircle2 size={16} aria-hidden="true" />
-          <span>{feedback}</span>
+          <span style={{ flex: 1 }}>{feedback}</span>
+          <button type="button" className="wl-dismiss-btn" onClick={() => setFeedback('')} aria-label="Dismiss">
+            <X size={14} aria-hidden="true" />
+          </button>
         </div>
       )}
 
       {error && (
-        <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--space-5)' }}>
+        <div className="alert alert-error wl-banner" role="alert">
           <AlertCircle size={16} aria-hidden="true" />
           <span style={{ flex: 1 }}>{error}</span>
           <Button variant="outline" size="sm" onClick={loadWishlist}>
@@ -221,115 +200,99 @@ export default function Wishlist() {
         </div>
       )}
 
-      <section className="wishlist-controls" aria-label="Filter and sort saved listings">
-        <div className="wishlist-controls-top">
-          <div className="ml-search-wrap">
-            <Search size={16} className="ml-search-icon" aria-hidden="true" />
-            <input
-              type="search"
-              className="ml-search-input"
-              placeholder="Search saved items by title or category..."
-              aria-label="Search wishlist"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            {search && (
-              <button
-                type="button"
-                className="ml-search-clear"
-                onClick={() => setSearch('')}
-                aria-label="Clear search"
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            )}
-          </div>
+      <Tabs
+        items={AVAILABILITY_FILTERS.map((af) => ({
+          key: af.key,
+          label: af.label,
+          count: counts[af.key] ?? 0,
+        }))}
+        activeKey={availabilityFilter}
+        onChange={setAvailabilityFilter}
+        ariaLabel="Filter by availability"
+        className="wl-tabs"
+      />
 
-          <select
-            className="field-control"
+      <div className="wl-toolbar">
+        <div className="wl-search-wrap">
+          <Input
+            type="search"
+            icon={Search}
+            placeholder="Search saved items..."
+            aria-label="Search saved items"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onClear={() => setSearch('')}
+            clearLabel="Clear search"
+          />
+        </div>
+
+        <div className="wl-toolbar-selects">
+          <Select
+            className="wl-select"
             aria-label="Filter by listing type"
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
           >
-            <option value="ALL">All Types</option>
-            <option value="SELL">Buy</option>
-            <option value="RENT">Rent</option>
-          </select>
+            <option value="ALL">All types</option>
+            <option value="SELL">For sale</option>
+            <option value="RENT">Rentals</option>
+          </Select>
 
-          <select
-            className="field-control"
+          <Select
+            className="wl-select"
             aria-label="Sort saved items"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
           >
-            <option value="recent">Recently Saved</option>
-            <option value="oldest">Oldest Saved</option>
-            <option value="price_asc">Price: Low to High</option>
-            <option value="price_desc">Price: High to Low</option>
-          </select>
-        </div>
-
-        <div className="wishlist-controls-bottom">
-          <div className="wishlist-filter-pills" role="group" aria-label="Filter by availability">
-            {AVAILABILITY_FILTERS.map((af) => (
-              <button
-                key={af.key}
-                type="button"
-                className={`wishlist-pill-btn ${availabilityFilter === af.key ? 'active' : ''}`}
-                onClick={() => setAvailabilityFilter(af.key)}
-                aria-pressed={availabilityFilter === af.key}
-              >
-                {af.label}
-              </button>
-            ))}
-          </div>
+            <option value="recent">Recently saved</option>
+            <option value="oldest">Oldest saved</option>
+            <option value="price_asc">Price: Low–High</option>
+            <option value="price_desc">Price: High–Low</option>
+          </Select>
 
           {hasActiveFilters && (
-            <button type="button" className="ml-reset-btn" onClick={handleResetFilters}>
-              <X size={14} aria-hidden="true" />
-              <span>Reset Filters</span>
+            <button type="button" className="wl-reset-btn" onClick={handleResetFilters}>
+              Reset
             </button>
           )}
         </div>
-      </section>
+      </div>
 
       {loading ? (
-        <div className="wishlist-grid" aria-busy="true" aria-label="Loading saved listings">
+        <div className="product-grid" aria-busy="true" aria-label="Loading saved items">
           {Array.from({ length: 4 }).map((_, idx) => (
-            <div key={idx} className="skeleton wishlist-skeleton-card" />
+            <div key={idx} className="product-skeleton-card">
+              <div className="skeleton product-skeleton-img" />
+              <div className="product-skeleton-body">
+                <div className="skeleton" style={{ height: '18px', width: '38%' }} />
+                <div className="skeleton" style={{ height: '15px', width: '82%' }} />
+              </div>
+            </div>
           ))}
         </div>
       ) : error && items.length === 0 ? null : items.length === 0 ? (
         <div className="empty-state">
           <div className="empty-state-icon">
-            <Heart size={26} aria-hidden="true" />
+            <Heart size={24} aria-hidden="true" />
           </div>
-          <h2 className="empty-state-title">Your Wishlist is empty.</h2>
+          <h2 className="empty-state-title">No saved items yet</h2>
           <p className="empty-state-desc">
-            Save products you like and find them here whenever you&apos;re ready.
+            Tap the heart on any listing to keep track of it here.
           </p>
           <Link to="/marketplace">
-            <Button variant="primary">
-              <span>Explore Marketplace</span>
-              <ArrowRight size={16} aria-hidden="true" />
-            </Button>
+            <Button variant="primary">Browse marketplace</Button>
           </Link>
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="empty-state">
-          <div className="empty-state-icon">
-            <Filter size={24} aria-hidden="true" />
-          </div>
-          <h2 className="empty-state-title">No saved listings match your filters.</h2>
-          <p className="empty-state-desc">
-            Try resetting your search or switching availability and listing-type filters.
-          </p>
+          <h2 className="empty-state-title">No matching saved items</h2>
+          <p className="empty-state-desc">Try clearing your search or switching tabs.</p>
           <Button variant="outline" onClick={handleResetFilters}>
-            Reset Filters
+            Reset filters
           </Button>
         </div>
       ) : (
-        <div className="wishlist-grid">
+        <div className="wl-grid">
           {filteredItems.map((entry) => {
             const available = Boolean(entry.is_available);
             const showPhoto = Boolean(available && entry.image_url && !brokenImages[entry.listing_id]);
@@ -337,16 +300,13 @@ export default function Wishlist() {
             const removing = isPending(entry.listing_id);
 
             return (
-              <article
-                key={entry.id}
-                className={`wishlist-card ${available ? '' : 'unavailable'}`.trim()}
-              >
-                <div className="wishlist-media">
+              <article key={entry.id} className={`wl-item ${available ? '' : 'unavailable'}`}>
+                <div className="wl-media">
                   {showPhoto ? (
                     <img
                       src={entry.image_url}
                       alt={entry.title}
-                      className="wishlist-img"
+                      className="wl-img"
                       loading="lazy"
                       onError={() =>
                         setBrokenImages((prev) => ({
@@ -356,72 +316,54 @@ export default function Wishlist() {
                       }
                     />
                   ) : (
-                    <div className="wishlist-placeholder">
-                      {available ? (
-                        <>
-                          <ImageIcon size={24} aria-hidden="true" />
-                          <span>No photo added</span>
-                        </>
-                      ) : (
-                        <>
-                          <Package size={24} aria-hidden="true" />
-                          <span>{getUnavailableStatusLabel(entry.status)}</span>
-                        </>
-                      )}
+                    <div className="wl-placeholder">
+                      {available ? <ImageIcon size={22} /> : <Package size={22} />}
+                      <span>{available ? 'No photo' : getUnavailableStatusLabel(entry.status)}</span>
                     </div>
                   )}
 
-                  {entry.listing_type && (
-                    <Badge type={entry.listing_type.toLowerCase()} className="wishlist-badge-overlay">
-                      {entry.listing_type}
+                  {entry.listing_type === 'RENT' && available && (
+                    <Badge type="rent" className="wl-badge-overlay">
+                      RENT
                     </Badge>
                   )}
 
-                  <span className={`wishlist-status-overlay ${available ? 'available' : 'unavailable'}`}>
-                    {available ? 'Available' : getUnavailableStatusLabel(entry.status)}
-                  </span>
+                  {!available && (
+                    <span className="wl-status-tag">{getUnavailableStatusLabel(entry.status)}</span>
+                  )}
                 </div>
 
-                <div className="wishlist-body">
-                  {entry.category && <span className="wishlist-cat">{entry.category}</span>}
-                  <h2 className="wishlist-card-title">{entry.title}</h2>
-
+                <div className="wl-info">
                   {available && rawPrice !== null && rawPrice !== undefined ? (
-                    <p className="wishlist-price">
+                    <p className="wl-price">
                       ₹{Number(rawPrice).toLocaleString('en-IN')}
-                      {entry.listing_type === 'RENT' && (
-                        <span style={{ fontSize: '0.85rem', fontWeight: 600 }}> / day</span>
-                      )}
+                      {entry.listing_type === 'RENT' && <span className="wl-unit">/day</span>}
                     </p>
                   ) : (
-                    <p className="wishlist-unavailable-note">
-                      This listing is currently {getUnavailableStatusLabel(entry.status).toLowerCase()}.
-                    </p>
+                    <p className="wl-unavail-text">{getUnavailableStatusLabel(entry.status)}</p>
                   )}
 
-                  <p className="wishlist-saved-date">Saved on {formatSavedDate(entry.saved_at)}</p>
-
-                  <div className="wishlist-card-actions">
-                    {available && (
-                      <Link to={`/product/${entry.listing_id}`}>
-                        <Button variant="primary" size="sm" type="button" className="wishlist-view-btn">
-                          <span>View Listing</span>
-                          <ArrowRight size={14} aria-hidden="true" />
-                        </Button>
+                  <h2 className="wl-item-title">
+                    {available ? (
+                      <Link to={`/product/${entry.listing_id}`} className="wl-title-link">
+                        {entry.title}
                       </Link>
+                    ) : (
+                      entry.title
                     )}
+                  </h2>
 
-                    <Button
-                      variant="outline"
-                      size="sm"
+                  <div className="wl-meta-row">
+                    <span>Saved {formatSavedDate(entry.saved_at)}</span>
+                    <button
                       type="button"
+                      className="wl-remove-btn"
                       onClick={() => handleRemoveItem(entry)}
                       disabled={removing}
-                      aria-label={`Remove ${entry.title} from Wishlist`}
+                      aria-label={`Remove ${entry.title} from saved items`}
                     >
-                      <Trash2 size={14} aria-hidden="true" />
-                      <span>{removing ? 'Removing...' : 'Remove'}</span>
-                    </Button>
+                      {removing ? 'Removing…' : 'Remove'}
+                    </button>
                   </div>
                 </div>
               </article>

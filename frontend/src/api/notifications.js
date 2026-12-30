@@ -111,8 +111,11 @@ export const notificationsAPI = {
       ...(options.signal ? { signal: options.signal } : {}),
     });
     const raw = data?.unread_count;
+    const rawMessages = data?.unread_message_count;
     return {
       unread_count: typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? raw : 0,
+      unread_message_count:
+        typeof rawMessages === 'number' && Number.isFinite(rawMessages) && rawMessages >= 0 ? rawMessages : 0,
     };
   },
 

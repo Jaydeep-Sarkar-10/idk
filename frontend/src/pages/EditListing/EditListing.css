@@ -1,12 +1,11 @@
 .edit-listing-page {
-  max-width: 780px;
-  padding-block: var(--space-8) var(--space-16);
+  padding-block: var(--space-6) var(--space-16);
 }
 
 .el-back-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-text-muted);
@@ -18,46 +17,31 @@
 }
 
 .el-header {
-  background: var(--color-banner-bg);
-  border: 1px solid var(--color-banner-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-6);
-  color: var(--color-banner-title);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
   margin-bottom: var(--space-6);
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-4);
   flex-wrap: wrap;
 }
 
 .el-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-banner-eyebrow-text);
-  background: var(--color-banner-eyebrow-bg);
-  border: 1px solid var(--color-banner-eyebrow-border);
-  padding: 4px 10px;
-  border-radius: var(--radius-full);
-  margin-bottom: var(--space-2);
+  display: none;
 }
 
 .el-title {
-  font-family: var(--font-heading);
-  font-size: clamp(1.4rem, 2.8vw, 1.85rem);
-  font-weight: 800;
-  color: var(--color-banner-title);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--color-text-main);
 }
 
 .el-subtitle {
   font-size: var(--font-size-sm);
-  color: var(--color-banner-subtitle);
-  margin-top: 4px;
+  color: var(--color-text-muted);
+  margin-top: var(--space-1);
 }
 
 .el-header-meta {
@@ -70,9 +54,8 @@
 .el-card {
   background-color: var(--color-bg-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   padding: var(--space-6);
-  box-shadow: var(--shadow-xs);
 }
 
 .el-section {
@@ -110,7 +93,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: 12px 14px;
+  padding: 12px 16px;
   border-radius: var(--radius-md);
   background-color: var(--color-bg-base);
   border: 1px solid var(--color-border);
@@ -180,7 +163,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding-top: var(--space-5);
+  padding-top: var(--space-4);
   border-top: 1px solid var(--color-border);
   flex-wrap: wrap;
 }

@@ -47,15 +47,15 @@ PRIVACY_POLICY_1_0 = {
     'version': '1.0',
     'title': 'Privacy Policy',
     'effective_date': '2026-12-09',
-    'summary_of_changes': 'Initial draft tailored to the implemented Sasta OLX campus marketplace.',
+    'summary_of_changes': 'Initial draft tailored to the implemented CUmarketplace campus marketplace.',
     'sections': [
         {
             'id': 'introduction',
             'number': '1',
             'title': 'Introduction & Scope',
             'paragraphs': [
-                'Sasta OLX is an independent student-to-student campus marketplace initially designed for students at Chandigarh University, with future expansion across India contemplated. Unless expressly confirmed in an official announcement, Sasta OLX is not officially affiliated with, endorsed by, or operated by Chandigarh University or OLX.',
-                'This Privacy Policy explains how personal information is collected, used, displayed, stored, and protected when you browse listings or use account-based features on Sasta OLX. Please review it carefully alongside our Terms of Service.',
+                'CUmarketplace is an independent student-to-student campus marketplace initially designed for students at Chandigarh University, with future expansion across India contemplated. Unless expressly confirmed in an official announcement, CUmarketplace is not officially affiliated with, endorsed by, or operated by Chandigarh University or OLX.',
+                'This Privacy Policy explains how personal information is collected, used, displayed, stored, and protected when you browse listings or use account-based features on CUmarketplace. Please review it carefully alongside our Terms of Service.',
                 'Current document status: Reviewable draft prepared for platform owner confirmation and qualified Indian legal review prior to public launch. Where operator identity or grievance contact details remain unconfigured in this environment, those fields are intentionally blank rather than fabricated.',
             ],
         },
@@ -64,7 +64,7 @@ PRIVACY_POLICY_1_0 = {
             'number': '2',
             'title': 'Information We Collect',
             'paragraphs': [
-                'Sasta OLX collects only information needed for the implemented platform features. We distinguish between mandatory account fields and optional profile or marketplace fields:',
+                'CUmarketplace collects only information needed for the implemented platform features. We distinguish between mandatory account fields and optional profile or marketplace fields:',
             ],
             'bullets': [
                 'Account & Authentication Data (Required): Username, registered email address, and account creation timestamps. Password-based accounts store cryptographic password hashes (never plaintext passwords). Google Sign-In stores your Firebase UID and verified Google email identifier.',
@@ -87,7 +87,7 @@ PRIVACY_POLICY_1_0 = {
                 'Marketplace, Campus Requests, Wishlist & Notifications: Publishing active listings and Campus Requests, serving search/filtering/pagination, saving Wishlist entries, delivering in-app notifications (price drops, availability transitions, chat messages), and rendering public seller summaries.',
                 'Real-Time Chat & Optional Phone Disclosure: Enabling verified-student conversations and revealing seller phone numbers only when the seller explicitly grants listing-level consent.',
                 'Anti-Abuse, Rate Limiting & Legal Compliance: Enforcing OTP, contact-reveal, image-upload, Wishlist, and password-reset quotas; preventing unauthorized access; recording versioned Terms acceptance and Privacy Policy acknowledgment; and responding to support or legal requests.',
-                'No Blanket Unrelated Processing: Sasta OLX does not sell user personal data or run third-party advertising networks.',
+                'No Blanket Unrelated Processing: CUmarketplace does not sell user personal data or run third-party advertising networks.',
             ],
         },
         {
@@ -105,7 +105,7 @@ PRIVACY_POLICY_1_0 = {
             'number': '5',
             'title': 'Seller Phone Number Privacy',
             'paragraphs': [
-                'Sasta OLX does NOT verify mobile numbers via SMS OTP and never treats a stored mobile number as SMS-verified. Phone disclosure uses strict opt-in controls:',
+                'CUmarketplace does NOT verify mobile numbers via SMS OTP and never treats a stored mobile number as SMS-verified. Phone disclosure uses strict opt-in controls:',
             ],
             'bullets': [
                 'Disabled by Default: Every listing is created with direct phone sharing off unless the seller explicitly opts in per listing.',
@@ -129,7 +129,7 @@ PRIVACY_POLICY_1_0 = {
             'title': 'Chat & Communication Privacy',
             'paragraphs': [
                 'Chat messages and conversation metadata are stored in our PostgreSQL database so authorized participants can maintain conversation history across devices and sessions.',
-                'Chats on Sasta OLX are NOT end-to-end encrypted. Authorized platform administrators and systems maintaining database security, abuse investigation, or legal compliance technically have access to stored messages and metadata. Do not share sensitive passwords, financial credentials, or confidential personal records inside marketplace chat.',
+                'Chats on CUmarketplace are NOT end-to-end encrypted. Authorized platform administrators and systems maintaining database security, abuse investigation, or legal compliance technically have access to stored messages and metadata. Do not share sensitive passwords, financial credentials, or confidential personal records inside marketplace chat.',
             ],
         },
         {
@@ -137,7 +137,7 @@ PRIVACY_POLICY_1_0 = {
             'number': '8',
             'title': 'Cookies & Browser Storage',
             'paragraphs': [
-                'Sasta OLX uses essential browser storage and cookies strictly required for authentication and security, plus optional Firebase SDK support:',
+                'CUmarketplace uses essential browser storage and cookies strictly required for authentication and security, plus optional Firebase SDK support:',
             ],
             'bullets': [
                 'HttpOnly `refresh_token` Cookie: Issued by the Django backend (`SameSite=Lax`, `Secure` when `DEBUG=False`) solely to rotate JWT sessions without exposing refresh tokens to frontend JavaScript.',
@@ -202,7 +202,7 @@ PRIVACY_POLICY_1_0 = {
             'number': '14',
             'title': 'Changes to This Privacy Policy',
             'paragraphs': [
-                'Each version of this Privacy Policy carries an explicit version number (`v1.0`) and fixed effective date (`2026-12-09`), alongside an immutable historical snapshot stored in the platform registry. When material privacy changes are introduced, Sasta OLX will update the policy version and prompt authenticated users for renewed acknowledgment before continuing restricted Marketplace activities.',
+                'Each version of this Privacy Policy carries an explicit version number (`v1.0`) and fixed effective date (`2026-12-09`), alongside an immutable historical snapshot stored in the platform registry. When material privacy changes are introduced, CUmarketplace will update the policy version and prompt authenticated users for renewed acknowledgment before continuing restricted Marketplace activities.',
             ],
         },
         {
@@ -222,14 +222,14 @@ TERMS_OF_SERVICE_1_0 = {
     'version': '1.0',
     'title': 'Terms of Service',
     'effective_date': '2026-12-09',
-    'summary_of_changes': 'Initial draft governing Sasta OLX campus marketplace participation.',
+    'summary_of_changes': 'Initial draft governing CUmarketplace campus marketplace participation.',
     'sections': [
         {
             'id': 'acceptance-of-terms',
             'number': '1',
             'title': 'Acceptance of Terms',
             'paragraphs': [
-                'These Terms of Service (Draft v1.0, effective 2026-12-09) govern your access to and use of Sasta OLX. By creating an account or clicking to accept these Terms, you agree to be bound by the version presented to you.',
+                'These Terms of Service (Draft v1.0, effective 2026-12-09) govern your access to and use of CUmarketplace. By creating an account or clicking to accept these Terms, you agree to be bound by the version presented to you.',
                 'This document is an owner-reviewable draft prepared to align with currently built platform features and requires qualified Indian legal review and owner confirmation prior to production launch.',
             ],
         },
@@ -238,8 +238,8 @@ TERMS_OF_SERVICE_1_0 = {
             'number': '2',
             'title': 'Platform Description & Role',
             'paragraphs': [
-                'Sasta OLX is an independent peer-to-peer student classifieds and campus marketplace enabling students to discover buy/sell listings, daily rentals, Campus Requests, saved Wishlist items, and direct buyer-seller messaging.',
-                'Important Platform Limitations: Sasta OLX does NOT take ownership of listed goods, hold inventory, verify physical product quality, process payments, provide escrow, arrange shipping/delivery, collect or hold rental deposits, or guarantee that any transaction will be completed. Subject to applicable Indian law, the platform acts solely as a listing and communication venue.',
+                'CUmarketplace is an independent peer-to-peer student classifieds and campus marketplace enabling students to discover buy/sell listings, daily rentals, Campus Requests, saved Wishlist items, and direct buyer-seller messaging.',
+                'Important Platform Limitations: CUmarketplace does NOT take ownership of listed goods, hold inventory, verify physical product quality, process payments, provide escrow, arrange shipping/delivery, collect or hold rental deposits, or guarantee that any transaction will be completed. Subject to applicable Indian law, the platform acts solely as a listing and communication venue.',
             ],
         },
         {
@@ -280,7 +280,7 @@ TERMS_OF_SERVICE_1_0 = {
             'title': 'Rental Transactions',
             'paragraphs': [
                 'For RENT listings, lenders and borrowers are independently responsible for agreeing in writing (such as via chat) on exact rental duration, daily rate, refundable security deposit, return deadline, physical condition at handover, and responsibility for damage or loss.',
-                'Sasta OLX does NOT collect, safeguard, escrow, or refund rental fees or security deposits.',
+                'CUmarketplace does NOT collect, safeguard, escrow, or refund rental fees or security deposits.',
             ],
         },
         {
@@ -313,7 +313,7 @@ TERMS_OF_SERVICE_1_0 = {
             'title': 'User-Generated Content License',
             'paragraphs': [
                 'You retain responsibility and ownership rights in descriptions, requests, messages, and photographs you submit, and confirm you have permission to upload them.',
-                'By submitting content, you grant Sasta OLX a limited, non-exclusive, revocable license solely as needed to host, process (including WebP image conversion), display, and operate platform features for you and marketplace visitors while the content remains active.',
+                'By submitting content, you grant CUmarketplace a limited, non-exclusive, revocable license solely as needed to host, process (including WebP image conversion), display, and operate platform features for you and marketplace visitors while the content remains active.',
             ],
         },
         {
@@ -321,7 +321,7 @@ TERMS_OF_SERVICE_1_0 = {
             'number': '10',
             'title': 'Account Restriction & Content Removal',
             'paragraphs': [
-                'Sasta OLX may deactivate accounts, revoke student verification, or remove listings/requests for fraud, prohibited goods, harassment, security risks, Terms violations, or legal compliance.',
+                'CUmarketplace may deactivate accounts, revoke student verification, or remove listings/requests for fraud, prohibited goods, harassment, security risks, Terms violations, or legal compliance.',
                 'Pilot Limitation: Dedicated in-app Report/Block tools and an automated moderation queue have not been implemented yet. Moderation actions are currently handled through administrator review (Django Admin) and manual support/grievance complaints once configured prior to launch.',
             ],
         },
@@ -339,7 +339,7 @@ TERMS_OF_SERVICE_1_0 = {
             'number': '12',
             'title': 'Service Availability & Disclaimers',
             'paragraphs': [
-                'Sasta OLX may update features or experience scheduled maintenance, temporary downtime, or technical errors. Except where liability cannot be restricted under applicable Indian law, the platform is provided on an "as available" basis during pilot operation.',
+                'CUmarketplace may update features or experience scheduled maintenance, temporary downtime, or technical errors. Except where liability cannot be restricted under applicable Indian law, the platform is provided on an "as available" basis during pilot operation.',
             ],
         },
         {
@@ -347,8 +347,8 @@ TERMS_OF_SERVICE_1_0 = {
             'number': '13',
             'title': 'Intellectual Property & Branding Notice',
             'paragraphs': [
-                'Software code, interface design, and platform assets remain subject to verified operator ownership rights. Sasta OLX makes NO claim of affiliation with OLX or Chandigarh University.',
-                'Pre-Launch Trademark Review Notice: The "Sasta OLX" name should undergo independent trademark and brand-clearance review by the platform owner before public commercial launch.',
+                'Software code, interface design, and platform assets remain subject to verified operator ownership rights. CUmarketplace makes NO claim of affiliation with OLX or Chandigarh University.',
+                'Pre-Launch Trademark Review Notice: The "CUmarketplace" name should undergo independent trademark and brand-clearance review by the platform owner before public commercial launch.',
             ],
         },
         {

@@ -18,8 +18,8 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { listingsAPI } from '../../api/listings';
 import { categories } from '../../data/categories';
-import { Button } from '../../components/common/Button';
-import { Badge } from '../../components/common/Badge';
+import { LISTING_CONDITIONS, CAMPUS_PICKUP_SUGGESTIONS } from '../../data/listingConstants';
+import { Button, Badge, Input, Select } from '../../components/common';
 import '../CreateListing/CreateListing.css';
 import './EditListing.css';
 
@@ -58,6 +58,8 @@ export default function EditListing() {
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
+  const [condition, setCondition] = useState('');
+  const [pickupLocation, setPickupLocation] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
   const [rentalPrice, setRentalPrice] = useState('');
@@ -110,6 +112,8 @@ export default function EditListing() {
         const snap = {
           title: data.title || '',
           category: data.category || '',
+          condition: data.condition || '',
+          pickupLocation: data.pickup_location || '',
           description: data.description || '',
           price: data.price !== null && data.price !== undefined ? String(data.price) : '',
           rentalPrice:
@@ -124,6 +128,8 @@ export default function EditListing() {
         setInitialSnapshot(snap);
         setTitle(snap.title);
         setCategory(snap.category);
+        setCondition(snap.condition);
+        setPickupLocation(snap.pickupLocation);
         setDescription(snap.description);
         setPrice(snap.price);
         setRentalPrice(snap.rentalPrice);
@@ -170,6 +176,8 @@ export default function EditListing() {
     return (
       title !== initialSnapshot.title ||
       category !== initialSnapshot.category ||
+      condition !== initialSnapshot.condition ||
+      pickupLocation !== initialSnapshot.pickupLocation ||
       description !== initialSnapshot.description ||
       price !== initialSnapshot.price ||
       rentalPrice !== initialSnapshot.rentalPrice ||
@@ -182,6 +190,8 @@ export default function EditListing() {
     initialSnapshot,
     title,
     category,
+    condition,
+    pickupLocation,
     description,
     price,
     rentalPrice,
@@ -321,6 +331,8 @@ export default function EditListing() {
       title: title.trim(),
       description: description.trim(),
       category,
+      condition,
+      pickup_location: pickupLocation.trim(),
       listing_type: listingMeta.listing_type,
       ...(phoneConsentChanged
         ? { show_phone_number: showPhoneNumber && hasValidMobile }
@@ -370,7 +382,7 @@ export default function EditListing() {
       }
       if (typeof err === 'object' && err !== null) {
         const mappedErrors = {};
-        ['title', 'category', 'description', 'price', 'rental_price', 'security_deposit', 'show_phone_number', 'image'].forEach((k) => {
+        ['title', 'category', 'condition', 'pickup_location', 'description', 'price', 'rental_price', 'security_deposit', 'show_phone_number', 'image'].forEach((k) => {
           if (Array.isArray(err[k]) && err[k][0]) {
             mappedErrors[k] = err[k][0];
           } else if (typeof err[k] === 'string') {
@@ -524,9 +536,8 @@ export default function EditListing() {
               <label htmlFor="edit-category" className="field-label">
                 Category
               </label>
-              <select
+              <Select
                 id="edit-category"
-                className="field-control"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 disabled={!isVerified || saving}
@@ -537,8 +548,52 @@ export default function EditListing() {
                     {c.name}
                   </option>
                 ))}
-              </select>
+              </Select>
               {fieldErrors.category && <span className="field-error">{fieldErrors.category}</span>}
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="edit-condition" className="field-label">
+                Condition
+              </label>
+              <Select
+                id="edit-condition"
+                value={condition}
+                onChange={(e) => setCondition(e.target.value)}
+                disabled={!isVerified || saving}
+              >
+                <option value="">Not specified</option>
+                {LISTING_CONDITIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
+              {fieldErrors.condition && <span className="field-error">{fieldErrors.condition}</span>}
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="edit-pickup" className="field-label">
+                Pickup location
+              </label>
+              <Input
+                id="edit-pickup"
+                type="text"
+                list="edit-campus-pickup-list"
+                maxLength={120}
+                placeholder="e.g. Zakir Hostel, D-Block"
+                value={pickupLocation}
+                onChange={(e) => setPickupLocation(e.target.value)}
+                disabled={!isVerified || saving}
+              />
+              <datalist id="edit-campus-pickup-list">
+                {CAMPUS_PICKUP_SUGGESTIONS.map((loc) => (
+                  <option key={loc} value={loc} />
+                ))}
+              </datalist>
+              {fieldErrors.pickup_location && (
+                <span className="field-error">{fieldErrors.pickup_location}</span>
+              )}
             </div>
 
             {listingMeta.listing_type === 'SELL' ? (

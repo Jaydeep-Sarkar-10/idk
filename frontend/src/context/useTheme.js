@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 
-export const THEME_STORAGE_KEY = 'sasta-theme';
+export const THEME_STORAGE_KEY = 'cu-marketplace-theme';
 export const VALID_THEMES = ['light', 'dark', 'system'];
 
 export const ThemeContext = createContext(null);

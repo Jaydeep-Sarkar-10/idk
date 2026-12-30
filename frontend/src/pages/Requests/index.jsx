@@ -15,9 +15,7 @@ import {
   Megaphone,
   X,
 } from 'lucide-react';
-import { Button } from '../../components/common/Button';
-import { Card } from '../../components/common/Card';
-import { Badge } from '../../components/common/Badge';
+import { Button, Card, Badge, Input, Select, Tabs, PageHeader } from '../../components/common';
 import { categories } from '../../data/categories';
 import { useAuth } from '../../context/AuthContext';
 import { requestsAPI } from '../../api/requests';
@@ -240,40 +238,27 @@ export default function Requests() {
 
   return (
     <div className="container requests-page">
-      <section className="requests-header-card">
-        <div className="requests-header-copy">
-          <span className="requests-eyebrow">Student Wanted Board</span>
-          <h1 className="requests-title">Campus Requests</h1>
-          <p className="requests-subtitle">
-            Looking for something? Post a request and let the campus community help you find it.
-          </p>
-        </div>
-        <Button variant="primary" size="lg" className="requests-post-btn" onClick={handleOpenPostModal}>
-          <Plus size={18} aria-hidden="true" />
-          <span>Post a Request</span>
-        </Button>
-      </section>
+      <PageHeader
+        title="Campus Requests"
+        subtitle="Post what you're looking for with your budget and let campus sellers reach out."
+        actions={
+          <Button variant="primary" size="md" className="requests-post-btn" onClick={handleOpenPostModal}>
+            <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+            <span>Post a Request</span>
+          </Button>
+        }
+      />
 
-      <div className="tabs-bar" role="tablist" aria-label="Campus requests view">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'browse'}
-          className={`tab-item ${activeTab === 'browse' ? 'active' : ''}`}
-          onClick={() => handleTabSwitch('browse')}
-        >
-          Browse Open Requests
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'my'}
-          className={`tab-item ${activeTab === 'my' ? 'active' : ''}`}
-          onClick={() => handleTabSwitch('my')}
-        >
-          My Requests
-        </button>
-      </div>
+      <Tabs
+        items={[
+          { key: 'browse', label: 'Browse Open Requests' },
+          { key: 'my', label: 'My Requests' },
+        ]}
+        activeKey={activeTab}
+        onChange={handleTabSwitch}
+        ariaLabel="Campus requests view"
+        className="requests-tabs"
+      />
 
       {feedback && (
         <div
@@ -306,31 +291,19 @@ export default function Requests() {
 
       {activeTab === 'browse' && (
         <search className="requests-toolbar-wrap">
-          <div className="requests-toolbar">
-            <div className="requests-search-wrap">
-              <Search size={16} className="requests-search-icon" aria-hidden="true" />
-              <input
-                type="search"
-                aria-label="Search requests"
-                placeholder="Search requests by title or description..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch('')}
-                  className="icon-btn"
-                  aria-label="Clear search"
-                  style={{ width: '28px', height: '28px' }}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              )}
-            </div>
+          <div className={`requests-toolbar ${hasFilters ? 'has-reset' : ''}`}>
+            <Input
+              type="search"
+              icon={Search}
+              aria-label="Search requests"
+              placeholder="Search requests by title or description..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onClear={() => setSearch('')}
+              clearLabel="Clear search"
+            />
 
-            <select
-              className="field-control"
+            <Select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               aria-label="Filter by category"
@@ -341,30 +314,28 @@ export default function Requests() {
                   {c.name}
                 </option>
               ))}
-            </select>
+            </Select>
 
-            <input
+            <Input
               type="number"
               min="0"
               placeholder="Min budget (₹)"
               aria-label="Minimum budget"
-              className="field-control"
               value={minBudget}
               onChange={(e) => setMinBudget(e.target.value)}
             />
 
-            <input
+            <Input
               type="number"
               min="0"
               placeholder="Max budget (₹)"
               aria-label="Maximum budget"
-              className="field-control"
               value={maxBudget}
               onChange={(e) => setMaxBudget(e.target.value)}
             />
 
             {hasFilters && (
-              <Button variant="outline" onClick={resetFilters}>
+              <Button variant="outline" size="md" onClick={resetFilters}>
                 Reset
               </Button>
             )}
@@ -419,43 +390,42 @@ export default function Requests() {
 
               return (
                 <Card key={item.id} className="request-card">
-                  {/* 1. Request Title */}
-                  <Link to={`/requests/${item.id}`} className="request-title-link">
-                    <h2 className="request-card-title">{item.title}</h2>
-                  </Link>
-
-                  {/* 2. Category and Status */}
-                  <div className="request-card-badges">
-                    <span className="request-category-pill" title={item.category}>
-                      {item.category}
-                    </span>
-                    <Badge type={item.status.toLowerCase()}>{item.status}</Badge>
+                  {/* 1. Request Title (stretched link makes entire card open details) */}
+                  <div className="request-card-top">
+                    <Link to={`/requests/${item.id}`} className="request-title-link">
+                      <h2 className="request-card-title">{item.title}</h2>
+                    </Link>
+                    {(activeTab === 'my' || item.status !== 'OPEN') && (
+                      <Badge type={item.status.toLowerCase()}>{item.status}</Badge>
+                    )}
                   </div>
 
-                  {/* 3. Description Preview */}
+                  {/* 2. Budget as large text directly under title */}
+                  <p className="request-budget-large">
+                    {formatBudgetRange(item.min_budget, item.max_budget)}
+                  </p>
+
+                  {/* 3. Short Description Preview */}
                   <p className="request-card-desc">{item.description}</p>
 
-                  {/* 4. Budget Range */}
-                  <div className="request-budget-row">
-                    <span className="request-budget-label">Budget</span>
-                    <strong className="request-budget-value">
-                      {formatBudgetRange(item.min_budget, item.max_budget)}
-                    </strong>
-                  </div>
-
-                  {/* 5. Requester Info & Date */}
+                  {/* 4. Category, Requester & Date */}
                   <div className="request-card-meta">
-                    <span className="request-meta-item">
-                      <User size={14} aria-hidden="true" />
-                      <span>{item.requester_username}</span>
+                    <span className="request-category-text" title={item.category}>
+                      {item.category}
                     </span>
-                    <span className="request-meta-item">
-                      <Calendar size={14} aria-hidden="true" />
-                      <span>{formatRequestDate(item.created_at)}</span>
+                    <span className="request-meta-group">
+                      <span className="request-meta-item">
+                        <User size={13} strokeWidth={1.75} aria-hidden="true" />
+                        <span>{item.requester_username}</span>
+                      </span>
+                      <span className="request-meta-item">
+                        <Calendar size={13} strokeWidth={1.75} aria-hidden="true" />
+                        <span>{formatRequestDate(item.created_at)}</span>
+                      </span>
                     </span>
                   </div>
 
-                  {/* 6. Actions */}
+                  {/* 5. Actions */}
                   <div className="request-card-actions">
                     {isOwner ? (
                       <div className="request-owner-actions">
@@ -468,7 +438,7 @@ export default function Requests() {
                           }}
                           disabled={isBusy}
                         >
-                          <Edit3 size={13} aria-hidden="true" />
+                          <Edit3 size={13} strokeWidth={1.75} aria-hidden="true" />
                           <span>Edit</span>
                         </Button>
 
@@ -480,7 +450,7 @@ export default function Requests() {
                               onClick={() => handleStatusUpdate(item, 'FULFILLED')}
                               disabled={isBusy}
                             >
-                              <CheckCircle2 size={13} aria-hidden="true" />
+                              <CheckCircle2 size={13} strokeWidth={1.75} aria-hidden="true" />
                               <span>Fulfill</span>
                             </Button>
                             <Button
@@ -489,7 +459,7 @@ export default function Requests() {
                               onClick={() => handleStatusUpdate(item, 'CLOSED')}
                               disabled={isBusy}
                             >
-                              <XCircle size={13} aria-hidden="true" />
+                              <XCircle size={13} strokeWidth={1.75} aria-hidden="true" />
                               <span>Close</span>
                             </Button>
                           </>
@@ -500,7 +470,7 @@ export default function Requests() {
                             onClick={() => handleStatusUpdate(item, 'OPEN')}
                             disabled={isBusy}
                           >
-                            <RotateCcw size={13} aria-hidden="true" />
+                            <RotateCcw size={13} strokeWidth={1.75} aria-hidden="true" />
                             <span>Reopen</span>
                           </Button>
                         )}
@@ -512,28 +482,21 @@ export default function Requests() {
                           disabled={isBusy}
                           aria-label={`Delete ${item.title}`}
                         >
-                          <Trash2 size={13} aria-hidden="true" />
+                          <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
                           <span>Delete</span>
                         </Button>
                       </div>
                     ) : (
-                      <>
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          className="request-contact-btn"
-                          onClick={() => handleContactStudent(item)}
-                          disabled={isBusy || item.status !== 'OPEN'}
-                        >
-                          <MessageSquare size={15} aria-hidden="true" />
-                          <span>{isBusy ? 'Connecting...' : 'Contact Student'}</span>
-                        </Button>
-                        <Link to={`/requests/${item.id}`}>
-                          <Button variant="outline" size="sm">
-                            Details
-                          </Button>
-                        </Link>
-                      </>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="request-contact-btn"
+                        onClick={() => handleContactStudent(item)}
+                        disabled={isBusy || item.status !== 'OPEN'}
+                      >
+                        <MessageSquare size={14} strokeWidth={1.75} aria-hidden="true" />
+                        <span>{isBusy ? 'Connecting...' : 'Contact Student'}</span>
+                      </Button>
                     )}
                   </div>
                 </Card>

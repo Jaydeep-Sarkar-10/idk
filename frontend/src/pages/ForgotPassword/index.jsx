@@ -54,7 +54,7 @@ export default function ForgotPassword() {
           <p className="auth-subtitle">
             {submitted
               ? 'Password recovery instructions'
-              : 'Enter the email address registered on your Sasta OLX account'}
+              : 'Enter the email address registered on your CUmarketplace account'}
           </p>
         </div>
 

@@ -1,5 +1,5 @@
 (function () {
-  var STORAGE_KEY = 'sasta-theme';
+  var STORAGE_KEY = 'cu-marketplace-theme';
   var VALID = { light: true, dark: true, system: true };
   var pref = 'system';
 

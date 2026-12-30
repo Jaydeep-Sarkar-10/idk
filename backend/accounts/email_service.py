@@ -14,7 +14,7 @@ SMTP_BACKEND_PATH = 'django.core.mail.backends.smtp.EmailBackend'
 
 
 class EmailServiceError(Exception):
-    """Base exception for Sasta OLX email delivery errors."""
+    """Base exception for CUmarketplace email delivery errors."""
 
     def __init__(self, message, code='email_error'):
         super().__init__(message)

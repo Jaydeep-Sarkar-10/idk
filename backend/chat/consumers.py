@@ -8,6 +8,12 @@ from django.utils import timezone
 from accounts.agreement_service import has_accepted_current_legal_agreements
 from notifications.services import notify_chat_message_persisted
 from .models import Conversation, Message
+from .presence import (
+    get_online_user_ids,
+    mark_connected,
+    mark_disconnected,
+    touch_connection,
+)
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -20,6 +26,8 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         self.auth_version = None
         self.conversation_id = None
         self.room_group_name = None
+        self.participant_ids = []
+        self.presence_subscribed = False
         self.last_message_time = 0.0
         self.message_count_window = 0
         self.window_start_time = 0.0
@@ -43,20 +51,48 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             return
 
         # 3. Check conversation membership, active session version, and DB-backed verification
-        is_member = await self._is_conversation_member(self.conversation_id, self.user.id, self.auth_version)
-        if not is_member:
+        participant_ids = await self._get_member_participants(
+            self.conversation_id,
+            self.user.id,
+            self.auth_version,
+        )
+        if not participant_ids:
             await self.close(code=4003)
             return
 
-        # 4. Join group and accept connection
+        # 4. Join group, record presence, and accept connection
+        self.participant_ids = participant_ids
         self.room_group_name = f"chat_{self.conversation_id}"
         await self.channel_layer.group_add(
             self.room_group_name,
             self.channel_name
         )
         await self.accept()
+        await database_sync_to_async(mark_connected)(self.user.id, self.channel_name)
+        await self.channel_layer.group_send(
+            self.room_group_name,
+            {
+                'type': 'user_presence',
+                'user_id': self.user.id,
+                'is_online': True,
+            }
+        )
 
     async def disconnect(self, close_code):
+        if self.user and self.user.is_authenticated and self.room_group_name:
+            still_online = await database_sync_to_async(mark_disconnected)(
+                self.user.id,
+                self.channel_name,
+            )
+            if not still_online:
+                await self.channel_layer.group_send(
+                    self.room_group_name,
+                    {
+                        'type': 'user_presence',
+                        'user_id': self.user.id,
+                        'is_online': False,
+                    }
+                )
         if self.room_group_name:
             await self.channel_layer.group_discard(
                 self.room_group_name,
@@ -79,6 +115,19 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         if not self.user or not self.user.is_authenticated:
             await self.send_json({'type': 'error', 'error': 'Unauthorized'})
             await self.close(code=4001)
+            return
+
+        msg_type = content.get('type')
+        if msg_type in ('presence_subscribe', 'presence_ping'):
+            if msg_type == 'presence_subscribe':
+                self.presence_subscribed = True
+            await database_sync_to_async(touch_connection)(self.user.id, self.channel_name)
+            if self.presence_subscribed:
+                online_ids = await database_sync_to_async(get_online_user_ids)(self.participant_ids)
+                await self.send_json({
+                    'type': 'presence_snapshot',
+                    'online_user_ids': online_ids,
+                })
             return
 
         # Basic rate limiting: maximum 5 messages per 2-second window
@@ -169,6 +218,18 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
             }
         )
 
+    async def user_presence(self, event):
+        """
+        Forward online/offline presence transitions to clients that subscribed.
+        """
+        if not self.presence_subscribed:
+            return
+        await self.send_json({
+            'type': 'presence',
+            'user_id': event['user_id'],
+            'is_online': bool(event['is_online']),
+        })
+
     async def chat_message(self, event):
         """
         Handler for messages broadcasted to the conversation group.
@@ -196,7 +257,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
         return bool(user and has_accepted_current_legal_agreements(user))
 
     @database_sync_to_async
-    def _is_conversation_member(self, conversation_id, user_id, expected_auth_version=None):
+    def _get_member_participants(self, conversation_id, user_id, expected_auth_version=None):
         try:
             filters = {
                 'id': user_id,
@@ -208,11 +269,13 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
                 filters['auth_version'] = expected_auth_version
             user = User.objects.filter(**filters).first()
             if not user or not has_accepted_current_legal_agreements(user):
-                return False
+                return None
             conv = Conversation.objects.get(id=conversation_id)
-            return conv.buyer_id == user_id or conv.seller_id == user_id
+            if conv.buyer_id != user_id and conv.seller_id != user_id:
+                return None
+            return [conv.buyer_id, conv.seller_id]
         except Conversation.DoesNotExist:
-            return False
+            return None
 
     @database_sync_to_async
     def _save_message(self, conversation_id, user_id, content, expected_auth_version=None):

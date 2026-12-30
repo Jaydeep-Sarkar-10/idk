@@ -4,6 +4,7 @@ from django.db.models import Q
 from listings.models import Listing
 from campus_requests.models import Request as CampusRequest
 from .models import Conversation, Message
+from .presence import is_user_online
 
 User = get_user_model()
 
@@ -13,9 +14,14 @@ class ChatUserSerializer(serializers.ModelSerializer):
     Safe public user summary for chat interfaces.
     Never exposes sensitive info such as phone number or email.
     """
+    is_online = serializers.SerializerMethodField()
+
     class Meta:
         model = User
-        fields = ('id', 'username', 'is_student_verified')
+        fields = ('id', 'username', 'is_student_verified', 'is_online')
+
+    def get_is_online(self, obj):
+        return is_user_online(obj.id)
 
 
 class MessageSerializer(serializers.ModelSerializer):

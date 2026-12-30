@@ -120,7 +120,7 @@ export const authAPI = {
         })
         .catch((err) => {
           localStorage.removeItem('access_token');
-          window.dispatchEvent(new CustomEvent('sasta:session-invalidated'));
+          window.dispatchEvent(new CustomEvent('cu-marketplace:session-invalidated'));
           throw err;
         })
         .finally(() => {

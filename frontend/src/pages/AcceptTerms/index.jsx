@@ -131,7 +131,7 @@ export default function AcceptTerms() {
           <h1 className="accept-terms-title">Review Updated Legal Agreements</h1>
           <p className="accept-terms-subtitle">
             Please review and accept our current Terms of Service and acknowledge our Privacy Policy to continue using
-            account-based Sasta OLX features.
+            account-based CUmarketplace features.
           </p>
         </div>
 

@@ -12,9 +12,8 @@
   max-width: 560px;
   background-color: var(--color-bg-surface);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   padding: var(--space-6);
-  box-shadow: var(--shadow-sm);
 }
 
 @media (min-width: 480px) {
@@ -35,9 +34,9 @@
   width: 48px;
   height: 48px;
   border-radius: var(--radius-lg);
-  background: var(--color-banner-bg);
-  border: 1px solid var(--color-gold);
-  color: var(--color-banner-title);
+  background: var(--color-accent-soft);
+  border: 1px solid var(--color-border);
+  color: var(--color-primary);
   margin-bottom: var(--space-3);
 }
 
@@ -71,7 +70,7 @@
 .accept-terms-versions {
   display: grid;
   gap: var(--space-3);
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-4);
 }
 
 .accept-terms-doc-card {
@@ -101,7 +100,7 @@
   font-weight: 700;
   color: var(--color-accent-strong);
   white-space: nowrap;
-  padding: 6px 12px;
+  padding: 8px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-secondary-border);
   background-color: var(--color-bg-surface);
@@ -124,7 +123,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
-  margin-top: var(--space-5);
+  margin-top: var(--space-4);
 }
 
 .accept-terms-continue-btn {
@@ -136,5 +135,5 @@
 
 .accept-terms-continue-btn:hover:not(:disabled) {
   background-color: var(--color-primary-hover);
-  border-color: var(--color-gold);
+  border-color: var(--color-primary-hover);
 }

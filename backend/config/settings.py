@@ -110,7 +110,7 @@ if CACHE_BACKEND == 'redis':
         'default': {
             'BACKEND': 'django.core.cache.backends.redis.RedisCache',
             'LOCATION': REDIS_URL,
-            'KEY_PREFIX': 'sasta_olx',
+            'KEY_PREFIX': 'cu_marketplace',
             'OPTIONS': {
                 'socket_connect_timeout': 2,
                 'socket_timeout': 2,
@@ -121,7 +121,7 @@ else:
     CACHES = {
         'default': {
             'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
-            'LOCATION': 'sasta-olx-cache',
+            'LOCATION': 'cu-marketplace-cache',
         }
     }
 
@@ -264,9 +264,9 @@ else:
     }
 
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', '').strip() or (
-    f'Sasta OLX <{_email_host_user}>'
+    f'CUmarketplace <{_email_host_user}>'
     if _email_host_user
-    else 'Sasta OLX <noreply@sastaolx.local>'
+    else 'CUmarketplace <noreply@cumarketplace.local>'
 )
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 

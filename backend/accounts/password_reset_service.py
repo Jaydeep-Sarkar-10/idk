@@ -63,7 +63,7 @@ def normalize_account_email(raw_email):
 
 def hash_email_identifier(normalized_email):
     key = settings.SECRET_KEY.encode('utf-8')
-    payload = f'sasta_olx:pw_reset:{normalized_email}'.encode('utf-8')
+    payload = f'cu_marketplace:pw_reset:{normalized_email}'.encode('utf-8')
     return hmac.new(key, payload, hashlib.sha256).hexdigest()
 
 
@@ -120,24 +120,24 @@ def _shared_smtp_capacity_available(*, now):
 
 def build_password_reset_email(reset_link, timeout_seconds):
     expiry_minutes = max(1, timeout_seconds // 60)
-    subject = 'Reset your Sasta OLX password'
+    subject = 'Reset your CUmarketplace password'
 
     plain_text = (
         'Hello,\n\n'
-        'We received a request to reset the password for your Sasta OLX account.\n\n'
+        'We received a request to reset the password for your CUmarketplace account.\n\n'
         f'Open this link to create a new password:\n{reset_link}\n\n'
         f'This link expires in {expiry_minutes} minutes and can only be used successfully once.\n\n'
         'If you did not request a password reset, you can safely ignore this email. '
         'Your password will remain unchanged.\n\n'
         'For your security, do not share this link with anyone.\n\n'
-        'Sasta OLX Team'
+        'CUmarketplace Team'
     )
 
     html_message = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Reset your Sasta OLX password</title>
+  <title>Reset your CUmarketplace password</title>
 </head>
 <body style="margin:0;padding:0;background-color:#0B0F0D;font-family:Arial,Helvetica,sans-serif;color:#D9C7A3;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#0B0F0D;padding:32px 16px;">
@@ -147,10 +147,10 @@ def build_password_reset_email(reset_link, timeout_seconds):
           <tr>
             <td style="padding:28px 32px 20px 32px;border-bottom:1px solid #3E5A3F;">
               <p style="margin:0 0 6px 0;font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:#B08D57;font-weight:bold;">
-                Sasta OLX · Account Security
+                CUmarketplace · Account Security
               </p>
               <h1 style="margin:0;font-size:22px;line-height:1.3;color:#D9C7A3;font-weight:bold;">
-                Reset your Sasta OLX password
+                Reset your CUmarketplace password
               </h1>
             </td>
           </tr>
@@ -160,7 +160,7 @@ def build_password_reset_email(reset_link, timeout_seconds):
                 Hello,
               </p>
               <p style="margin:0 0 18px 0;font-size:15px;line-height:1.6;color:#D9C7A3;">
-                We received a request to reset the password for your Sasta OLX account. Use the button below to create a new password.
+                We received a request to reset the password for your CUmarketplace account. Use the button below to create a new password.
               </p>
               <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:24px 0;">
                 <tr>
@@ -198,18 +198,18 @@ def build_password_reset_email(reset_link, timeout_seconds):
 
 
 def build_password_changed_email():
-    subject = 'Your Sasta OLX password has been changed'
+    subject = 'Your CUmarketplace password has been changed'
     plain_text = (
-        'Your Sasta OLX account password was successfully changed.\n\n'
+        'Your CUmarketplace account password was successfully changed.\n\n'
         'If you did not make this change, secure your registered email account and recover '
-        'your Sasta OLX account again immediately.\n\n'
-        'Sasta OLX Team'
+        'your CUmarketplace account again immediately.\n\n'
+        'CUmarketplace Team'
     )
     html_message = """<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Your Sasta OLX password has been changed</title>
+  <title>Your CUmarketplace password has been changed</title>
 </head>
 <body style="margin:0;padding:0;background-color:#0B0F0D;font-family:Arial,Helvetica,sans-serif;color:#D9C7A3;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#0B0F0D;padding:32px 16px;">
@@ -219,27 +219,27 @@ def build_password_changed_email():
           <tr>
             <td style="padding:28px 32px 20px 32px;border-bottom:1px solid #3E5A3F;">
               <p style="margin:0 0 6px 0;font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:#B08D57;font-weight:bold;">
-                Sasta OLX · Security Alert
+                CUmarketplace · Security Alert
               </p>
               <h1 style="margin:0;font-size:22px;line-height:1.3;color:#D9C7A3;font-weight:bold;">
-                Your Sasta OLX password has been changed
+                Your CUmarketplace password has been changed
               </h1>
             </td>
           </tr>
           <tr>
             <td style="padding:28px 32px;">
               <p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#D9C7A3;">
-                Your Sasta OLX account password was successfully changed and all existing active sessions have been signed out.
+                Your CUmarketplace account password was successfully changed and all existing active sessions have been signed out.
               </p>
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#3E5A3F;border-radius:8px;margin:18px 0;">
                 <tr>
                   <td style="padding:14px 16px;font-size:13px;line-height:1.5;color:#D9C7A3;">
-                    <strong style="color:#B08D57;">Didn&apos;t make this change?</strong> Secure your registered email account and recover your Sasta OLX account again immediately.
+                    <strong style="color:#B08D57;">Didn&apos;t make this change?</strong> Secure your registered email account and recover your CUmarketplace account again immediately.
                   </td>
                 </tr>
               </table>
               <p style="margin:0;font-size:13px;color:#8CA98C;">
-                Sasta OLX Team
+                CUmarketplace Team
               </p>
             </td>
           </tr>

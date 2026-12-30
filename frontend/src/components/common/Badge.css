@@ -1,53 +1,47 @@
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
-  border-radius: var(--radius-full);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
+  gap: var(--space-1);
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 0.6875rem;
+  font-weight: 700;
   line-height: 1.3;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.03em;
   border: 1px solid transparent;
 }
 
 .badge-default {
   background-color: var(--color-bg-subtle);
-  color: var(--color-text-subtle);
-  border-color: var(--color-border);
+  color: var(--color-text-secondary);
 }
 
 .badge-orchid {
   background-color: var(--color-accent-soft);
   color: var(--color-accent-strong);
-  border-color: var(--color-accent);
 }
 
 .badge-sell {
-  background-color: var(--color-primary);
-  color: var(--color-primary-foreground);
+  background-color: #C51D34;
+  color: #FFFFFF;
 }
 
 .badge-rent {
-  background-color: var(--color-accent-soft);
-  color: var(--color-accent-strong);
-  border-color: var(--color-secondary-border);
+  background-color: #2E2E30;
+  color: #F5F5F5;
 }
 
 .badge-open {
   background-color: var(--color-accent-soft);
   color: var(--color-accent-strong);
-  border-color: var(--color-secondary-border);
 }
 
 .badge-fulfilled {
   background-color: var(--color-success-bg);
   color: var(--color-success);
-  border-color: var(--color-success-border);
 }
 
 .badge-closed {
   background-color: var(--color-bg-subtle);
   color: var(--color-text-muted);
-  border-color: var(--color-border);
 }

@@ -10,6 +10,8 @@ class ListingAdmin(admin.ModelAdmin):
         'seller',
         'listing_type',
         'category',
+        'condition',
+        'pickup_location',
         'price',
         'rental_price',
         'security_deposit',
@@ -18,8 +20,8 @@ class ListingAdmin(admin.ModelAdmin):
         'has_image',
         'created_at',
     )
-    list_filter = ('listing_type', 'status', 'show_phone_number', 'category', 'created_at')
-    search_fields = ('title', 'description', 'seller__username', 'category')
+    list_filter = ('listing_type', 'condition', 'status', 'show_phone_number', 'category', 'created_at')
+    search_fields = ('title', 'description', 'seller__username', 'category', 'pickup_location')
     readonly_fields = ('created_at', 'updated_at')
 
     @admin.display(boolean=True, description='Has Image')

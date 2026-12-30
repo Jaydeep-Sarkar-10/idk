@@ -108,13 +108,13 @@ def validate_university_and_email(user, university_id, raw_email):
 
 def build_verification_email_content(otp, expiry_seconds):
     expiry_minutes = max(1, expiry_seconds // 60)
-    subject = 'Sasta OLX — Verify Your University Email'
+    subject = 'CUmarketplace — Verify Your University Email'
 
     plain_text = (
-        f"Sasta OLX — University Email Verification\n\n"
+        f"CUmarketplace — University Email Verification\n\n"
         f"Your 6-digit verification code is: {otp}\n\n"
         f"This code expires in {expiry_minutes} minutes.\n\n"
-        f"Security notice: Never share this code with anyone. Sasta OLX will never ask you "
+        f"Security notice: Never share this code with anyone. CUmarketplace will never ask you "
         f"for your verification code in chat or over phone.\n\n"
         f"If you did not request this verification, you can safely ignore this email."
     )
@@ -123,7 +123,7 @@ def build_verification_email_content(otp, expiry_seconds):
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Sasta OLX — Verify Your University Email</title>
+  <title>CUmarketplace — Verify Your University Email</title>
 </head>
 <body style="margin:0;padding:0;background-color:#0B0F0D;font-family:Arial,Helvetica,sans-serif;color:#D9C7A3;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#0B0F0D;padding:32px 16px;">
@@ -133,7 +133,7 @@ def build_verification_email_content(otp, expiry_seconds):
           <tr>
             <td style="padding:28px 32px 20px 32px;border-bottom:1px solid #3E5A3F;">
               <p style="margin:0 0 6px 0;font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:#B08D57;font-weight:bold;">
-                Sasta OLX · Campus Verification
+                CUmarketplace · Campus Verification
               </p>
               <h1 style="margin:0;font-size:22px;line-height:1.3;color:#D9C7A3;font-weight:bold;">
                 Verify Your University Email
@@ -143,7 +143,7 @@ def build_verification_email_content(otp, expiry_seconds):
           <tr>
             <td style="padding:28px 32px;">
               <p style="margin:0 0 18px 0;font-size:15px;line-height:1.6;color:#D9C7A3;">
-                Use the six-digit verification code below to confirm your university mailbox and unlock full campus marketplace access on Sasta OLX.
+                Use the six-digit verification code below to confirm your university mailbox and unlock full campus marketplace access on CUmarketplace.
               </p>
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0;">
                 <tr>
@@ -160,7 +160,7 @@ def build_verification_email_content(otp, expiry_seconds):
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#3E5A3F;border-radius:8px;margin:20px 0;">
                 <tr>
                   <td style="padding:14px 16px;font-size:13px;line-height:1.5;color:#D9C7A3;">
-                    <strong style="color:#B08D57;">Security Warning:</strong> Never share this verification code with anyone. Sasta OLX staff and other students never need this code.
+                    <strong style="color:#B08D57;">Security Warning:</strong> Never share this verification code with anyone. CUmarketplace staff and other students never need this code.
                   </td>
                 </tr>
               </table>

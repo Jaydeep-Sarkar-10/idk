@@ -1,15 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useWishlist } from '../context/useWishlist';
 import { Link, useNavigate } from 'react-router-dom';
 import { authAPI } from '../api/auth';
 import { Button } from '../components/common/Button';
-import { AlertCircle, CheckCircle2, LogOut, Edit3, ShieldCheck, GraduationCap, LayoutDashboard, Heart, Store } from 'lucide-react';
+import { AlertCircle, CheckCircle2, BadgeCheck, X, ArrowLeft } from 'lucide-react';
 import './Auth.css';
+
+const formatDate = (iso) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+};
 
 const Profile = () => {
   const { user, setUser, refreshUser, logout } = useAuth();
-  const { count: wishlistCount } = useWishlist();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -50,15 +55,15 @@ const Profile = () => {
       setUser(updatedUser);
       setSuccess(
         previousMobile && previousMobile !== updatedUser.mobile_number
-          ? 'Mobile number updated! Direct phone sharing on existing listings has been disabled until you re-enable it.'
-          : 'Mobile number updated successfully!'
+          ? 'Phone number updated. Sharing on existing listings is disabled until you re-enable it.'
+          : 'Phone number saved.'
       );
       setIsEditingMobile(false);
     } catch (err) {
       if (err.mobile_number) {
         setError(err.mobile_number.join(' '));
       } else {
-        setError(err.error || err.detail || 'Failed to update mobile number.');
+        setError(err.error || err.detail || 'Failed to update phone number.');
       }
     } finally {
       setIsSaving(false);
@@ -74,12 +79,10 @@ const Profile = () => {
       const updatedUser = await authAPI.updateMe(token, { mobile_number: null });
       setUser(updatedUser);
       setMobileNumber('');
-      setSuccess(
-        'Mobile number removed. Direct phone sharing has been disabled on your listings.'
-      );
+      setSuccess('Phone number removed.');
       setIsEditingMobile(true);
     } catch (err) {
-      setError(err?.mobile_number?.join(' ') || err.error || err.detail || 'Failed to remove mobile number.');
+      setError(err?.mobile_number?.join(' ') || err.error || err.detail || 'Failed to remove phone number.');
     } finally {
       setIsSaving(false);
     }
@@ -95,77 +98,73 @@ const Profile = () => {
 
   return (
     <div className="container profile-page">
-      <div className="profile-card">
-        <div className="profile-header">
-          <div className="profile-identity">
-            <div className="profile-avatar" aria-hidden="true">
-              {initial}
-            </div>
-            <div>
-              <h1 className="profile-title">{user.username}</h1>
-              <p className="profile-sub">Student Account · ID #{user.id}</p>
-            </div>
-          </div>
+      <Link to="/" className="profile-back-link">
+        <ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" />
+        <span>Home</span>
+      </Link>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-            {hasPublicSellerProfile && (
-              <Link to={`/seller/${user.id}`}>
-                <Button variant="outline" size="sm" type="button">
-                  <Store size={15} aria-hidden="true" />
-                  <span>View Public Profile</span>
-                </Button>
-              </Link>
-            )}
-            <Link to="/my-listings">
-              <Button variant="primary" size="sm" type="button">
-                <LayoutDashboard size={15} aria-hidden="true" />
-                <span>My Listings</span>
-              </Button>
-            </Link>
-            <Link to="/wishlist">
-              <Button variant="outline" size="sm" type="button">
-                <Heart size={15} aria-hidden="true" />
-                <span>Wishlist{wishlistCount > 0 ? ` (${wishlistCount})` : ''}</span>
-              </Button>
-            </Link>
-            <Button variant="outline" size="sm" onClick={handleLogout}>
-              <LogOut size={15} aria-hidden="true" />
-              <span>Log out</span>
-            </Button>
+      <header className="profile-header">
+        <div className="profile-identity">
+          <div className="profile-avatar" aria-hidden="true">
+            {initial}
+          </div>
+          <div className="profile-identity-copy">
+            <h1 className="profile-title">{user.username}</h1>
+            <p className="profile-sub">
+              {user.is_student_verified ? (
+                <span className="profile-verified-inline">
+                  <BadgeCheck size={14} aria-hidden="true" />
+                  <span>Verified student</span>
+                </span>
+              ) : (
+                <span>Unverified account</span>
+              )}
+              {user.university?.name && <span>· {user.university.name}</span>}
+              <span>· Joined {formatDate(user.date_joined)}</span>
+            </p>
           </div>
         </div>
 
-        <div className="profile-body">
-          {error && (
-            <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--space-4)' }}>
-              <AlertCircle size={16} aria-hidden="true" />
-              <span>{error}</span>
-            </div>
+        <div className="profile-header-actions">
+          {hasPublicSellerProfile && (
+            <Link to={`/seller/${user.id}`} className="profile-text-action">
+              Public profile
+            </Link>
           )}
+          <Button variant="outline" size="sm" onClick={handleLogout}>
+            Log out
+          </Button>
+        </div>
+      </header>
 
-          {success && (
-            <div className="alert alert-success" role="status" style={{ marginBottom: 'var(--space-4)' }}>
-              <CheckCircle2 size={16} aria-hidden="true" />
-              <span>{success}</span>
-            </div>
-          )}
+      {error && (
+        <div className="alert alert-error profile-alert" role="alert">
+          <AlertCircle size={16} aria-hidden="true" />
+          <span style={{ flex: 1 }}>{error}</span>
+          <button type="button" className="profile-dismiss" onClick={() => setError('')} aria-label="Dismiss">
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
-          <div className="profile-grid">
-            <div className="profile-field">
-              <div className="profile-label">Username</div>
-              <div className="profile-value">{user.username}</div>
-            </div>
+      {success && (
+        <div className="alert alert-success profile-alert" role="status">
+          <CheckCircle2 size={16} aria-hidden="true" />
+          <span style={{ flex: 1 }}>{success}</span>
+          <button type="button" className="profile-dismiss" onClick={() => setSuccess('')} aria-label="Dismiss">
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
-            <div className="profile-field">
-              <div className="profile-label">Email</div>
-              <div className="profile-value">{user.email}</div>
-            </div>
-
-            <div className="profile-field profile-field-full">
-              <label htmlFor="profile-mobile" className="profile-label" style={{ display: 'block' }}>
-                Mobile Number
-              </label>
-
+      <section className="profile-section" aria-labelledby="profile-contact-heading">
+        <h2 id="profile-contact-heading" className="profile-section-heading">Contact</h2>
+        <dl className="profile-rows">
+          <div className="profile-row">
+            <dt className="profile-row-label">
+              <label htmlFor="profile-mobile">Phone number</label>
+            </dt>
+            <dd className="profile-row-value">
               {isEditingMobile ? (
                 <div className="profile-mobile-edit-row">
                   <input
@@ -175,24 +174,19 @@ const Profile = () => {
                     autoComplete="tel"
                     value={mobileNumber}
                     onChange={(e) => setMobileNumber(e.target.value)}
-                    placeholder="Enter your 10-digit mobile number"
-                    className="field-control"
+                    placeholder="10-digit mobile number"
+                    className="field-control profile-mobile-input"
                   />
                   <Button variant="primary" size="sm" onClick={handleSaveMobile} disabled={isSaving}>
-                    {isSaving ? 'Saving...' : 'Save'}
+                    {isSaving ? 'Saving…' : 'Save'}
                   </Button>
                   {user.mobile_number && (
                     <>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={handleRemoveMobile}
-                        disabled={isSaving}
-                      >
+                      <Button variant="outline" size="sm" onClick={handleRemoveMobile} disabled={isSaving}>
                         Remove
                       </Button>
                       <Button
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
                         onClick={() => {
                           setIsEditingMobile(false);
@@ -207,99 +201,57 @@ const Profile = () => {
                   )}
                 </div>
               ) : (
-                <div className="profile-mobile-row">
-                  <span className="profile-value">{user.mobile_number}</span>
-                  <Button variant="outline" size="sm" onClick={() => setIsEditingMobile(true)}>
-                    <Edit3 size={14} aria-hidden="true" />
-                    <span>Edit</span>
-                  </Button>
+                <div className="profile-inline-value">
+                  <span className="profile-tabular">{user.mobile_number}</span>
+                  <button
+                    type="button"
+                    className="profile-inline-btn"
+                    onClick={() => setIsEditingMobile(true)}
+                  >
+                    Edit
+                  </button>
                 </div>
               )}
-              <p className="profile-sub" style={{ marginTop: 'var(--space-2)' }}>
-                Phone numbers are hidden by default and only shared on listings where you explicitly enable direct phone contact. Changing or removing your number disables sharing on existing listings until you consent again. Mobile numbers are not separately verified.
+              <p className="profile-row-note">
+                Hidden by default; only shared on listings where you enable direct phone contact.
               </p>
-            </div>
+            </dd>
+          </div>
+        </dl>
+      </section>
 
-            <div className="profile-field">
-              <div className="profile-label">Member Since</div>
-              <div className="profile-value">
-                {new Date(user.date_joined).toLocaleDateString([], {
-                  year: 'numeric',
-                  month: 'short',
-                  day: 'numeric',
-                })}
-              </div>
-            </div>
+      <section className="profile-section" aria-labelledby="profile-account-heading">
+        <h2 id="profile-account-heading" className="profile-section-heading">Account</h2>
+        <dl className="profile-rows">
+          <div className="profile-row">
+            <dt className="profile-row-label">Username</dt>
+            <dd className="profile-row-value">{user.username}</dd>
+          </div>
 
-            <div className="profile-field">
-              <div className="profile-label">Student User ID</div>
-              <div className="profile-value">#{user.id}</div>
-            </div>
+          <div className="profile-row">
+            <dt className="profile-row-label">Email</dt>
+            <dd className="profile-row-value">{user.email}</dd>
+          </div>
 
-            <div className="profile-field profile-field-full">
-              <div className="profile-verification-banner">
-                <div>
-                  <div className="profile-label">Campus Verification Status</div>
-                  {user.is_student_verified ? (
-                    <span className="profile-verify-badge verified">
-                      <ShieldCheck size={14} aria-hidden="true" />
-                      <span>University Email Verified</span>
-                    </span>
-                  ) : (
-                    <span className="profile-verify-badge pending">
-                      <GraduationCap size={14} aria-hidden="true" />
-                      <span>Verification Required</span>
-                    </span>
-                  )}
-                </div>
-
-                {!user.is_student_verified && (
+          {!user.is_student_verified && (
+            <div className="profile-row">
+              <dt className="profile-row-label">Verification</dt>
+              <dd className="profile-row-value">
+                <div className="profile-inline-value">
+                  <span className="profile-muted">Not verified yet</span>
                   <Button
                     variant="primary"
                     size="sm"
                     onClick={() => navigate('/verify-student?next=/profile')}
                   >
-                    <GraduationCap size={15} aria-hidden="true" />
-                    <span>Verify University Email</span>
+                    Verify university email
                   </Button>
-                )}
-              </div>
-              {!hasPublicSellerProfile && (
-                <p className="profile-sub" style={{ marginTop: 'var(--space-2)' }}>
-                  Verify your university email (or publish an active listing) to activate your public seller profile.
-                </p>
-              )}
-            </div>
-
-            <div className="profile-field">
-              <div className="profile-label">University</div>
-              <div className="profile-value">
-                {user.university?.name || 'Not verified yet'}
-              </div>
-            </div>
-
-            <div className="profile-field">
-              <div className="profile-label">Verified University Email</div>
-              <div className="profile-value">
-                {user.university_email || 'Not verified yet'}
-              </div>
-            </div>
-
-            {user.is_student_verified && user.student_verified_at && (
-              <div className="profile-field profile-field-full">
-                <div className="profile-label">Verified On</div>
-                <div className="profile-value">
-                  {new Date(user.student_verified_at).toLocaleDateString([], {
-                    year: 'numeric',
-                    month: 'short',
-                    day: 'numeric',
-                  })}
                 </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+              </dd>
+            </div>
+          )}
+        </dl>
+      </section>
     </div>
   );
 };

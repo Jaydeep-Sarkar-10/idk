@@ -1,23 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  ArrowLeft,
   Bell,
-  BellRing,
   MessageCircle,
   ClipboardList,
   TrendingDown,
   Heart,
   PackageCheck,
-  CheckCheck,
+  Check,
   Trash2,
-  Clock,
   AlertCircle,
-  ArrowRight,
   RefreshCw,
 } from 'lucide-react';
 import { notificationsAPI } from '../../api/notifications';
 import { useNotifications } from '../../context/useNotifications';
-import { Button } from '../../components/common/Button';
+import { Button, Tabs, PageHeader } from '../../components/common';
 import Pagination from '../../components/Pagination';
 import {
   formatNotificationRelativeTime,
@@ -253,63 +251,57 @@ export default function Notifications() {
 
   return (
     <div className="container notifications-page" ref={topRef}>
-      <header className="notif-page-header">
-        <div>
-          <div className="notif-eyebrow">
-            {unreadCount > 0 ? <BellRing size={13} aria-hidden="true" /> : <Bell size={13} aria-hidden="true" />}
-            <span>Notification Center</span>
-          </div>
-          <h1 className="notif-page-title">Notifications</h1>
-          <p className="notif-page-sub" aria-live="polite">
-            {unreadCount > 0
-              ? `You have ${unreadCount} unread ${unreadCount === 1 ? 'notification' : 'notifications'}.`
-              : 'All notifications are up to date.'}
-          </p>
-        </div>
+      <Link to="/" className="notif-back-link">
+        <ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" />
+        <span>Home</span>
+      </Link>
 
-        <div className="notif-header-actions">
-          <button
-            type="button"
-            className="notif-header-btn"
-            onClick={() => {
-              refreshUnreadCount({ force: true });
-              setRetryNonce((n) => n + 1);
-            }}
-            disabled={loading}
-          >
-            <RefreshCw size={15} aria-hidden="true" />
-            <span>Refresh</span>
-          </button>
+      <PageHeader
+        title="Notifications"
+        subtitle={
+          unreadCount > 0
+            ? `${unreadCount} unread`
+            : 'All caught up'
+        }
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="md"
+              onClick={() => {
+                refreshUnreadCount({ force: true });
+                setRetryNonce((n) => n + 1);
+              }}
+              disabled={loading}
+            >
+              <RefreshCw size={15} strokeWidth={1.75} aria-hidden="true" />
+              <span>Refresh</span>
+            </Button>
 
-          <button
-            type="button"
-            className="notif-header-btn notif-mark-all-btn"
-            onClick={handleMarkAll}
-            disabled={markingAllRead || unreadCount === 0}
-          >
-            <CheckCheck size={15} aria-hidden="true" />
-            <span>{markingAllRead ? 'Marking...' : 'Mark All as Read'}</span>
-          </button>
-        </div>
-      </header>
+            <Button
+              variant="primary"
+              size="md"
+              onClick={handleMarkAll}
+              disabled={markingAllRead || unreadCount === 0}
+            >
+              <Check size={15} strokeWidth={1.75} aria-hidden="true" />
+              <span>{markingAllRead ? 'Marking...' : 'Mark all read'}</span>
+            </Button>
+          </>
+        }
+      />
 
-      <div className="notif-filters-bar" role="tablist" aria-label="Filter notifications">
-        {FILTER_OPTIONS.map((opt) => (
-          <button
-            key={opt.key}
-            type="button"
-            role="tab"
-            aria-selected={activeFilter === opt.key}
-            className={`notif-filter-tab ${activeFilter === opt.key ? 'active' : ''}`}
-            onClick={() => handleFilterChange(opt.key)}
-          >
-            <span>{opt.label}</span>
-            {opt.key === 'unread' && unreadCount > 0 && (
-              <span className="notif-tab-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>
-            )}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        items={FILTER_OPTIONS.map((opt) => ({
+          key: opt.key,
+          label: opt.label,
+          count: opt.key === 'unread' && unreadCount > 0 ? (unreadCount > 99 ? '99+' : unreadCount) : undefined,
+        }))}
+        activeKey={activeFilter}
+        onChange={handleFilterChange}
+        ariaLabel="Filter notifications"
+        className="notif-tabs"
+      />
 
       {actionNotice && (
         <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--space-4)' }}>
@@ -377,28 +369,24 @@ export default function Notifications() {
               return (
                 <li
                   key={item.id}
-                  className={`notif-card ${item.is_read ? 'read' : 'unread'}`}
+                  className={`notif-row ${item.is_read ? 'read' : 'unread'}`}
                 >
-                  <div className={`notif-card-icon ${item.is_read ? '' : 'unread'}`}>
+                  <div className="notif-row-icon" aria-hidden="true">
                     {getNotificationIcon(item.notification_type)}
                   </div>
 
-                  <div className="notif-card-main">
-                    <div className="notif-card-top">
-                      <div className="notif-card-title-group">
-                        <h2 className="notif-card-title">{item.title}</h2>
-                        {!item.is_read && <span className="notif-unread-badge">Unread</span>}
-                        {item.group_count > 1 && (
-                          <span className="notif-group-pill">{item.group_count} events</span>
-                        )}
-                      </div>
-                      <span className="notif-card-time">
-                        <Clock size={12} aria-hidden="true" />
-                        <span>{formatNotificationRelativeTime(item.updated_at)}</span>
-                      </span>
+                  <div className="notif-row-main">
+                    <div className="notif-row-title-line">
+                      {!item.is_read && (
+                        <span className="notif-unread-dot" aria-label="Unread" />
+                      )}
+                      <h2 className="notif-row-title">{item.title}</h2>
+                      {item.group_count > 1 && (
+                        <span className="notif-group-count">×{item.group_count}</span>
+                      )}
                     </div>
 
-                    <p className="notif-card-message">{item.message}</p>
+                    <p className="notif-row-message">{item.message}</p>
 
                     {!item.related_available && (
                       <p className="notif-unavailable-note">
@@ -407,47 +395,51 @@ export default function Notifications() {
                           : 'This listing is currently unavailable for direct viewing.'}
                       </p>
                     )}
+                  </div>
 
-                    <div className="notif-card-actions">
+                  <div className="notif-row-right">
+                    <span className="notif-row-time">
+                      {formatNotificationRelativeTime(item.updated_at || item.created_at)}
+                    </span>
+
+                    <div className="notif-row-actions">
                       {canOpen && (
                         <button
                           type="button"
-                          className="notif-open-btn"
+                          className="notif-text-action"
                           onClick={() => handleOpenNotification(item)}
                           disabled={isBusy}
                         >
-                          <span>
-                            {item.category === 'messages'
-                              ? 'Open Chat'
-                              : item.related_available
-                                ? 'View Listing'
-                                : 'Open Wishlist'}
-                          </span>
-                          <ArrowRight size={14} aria-hidden="true" />
+                          {item.category === 'messages'
+                            ? 'Open'
+                            : item.related_available
+                              ? 'View'
+                              : 'Wishlist'}
                         </button>
                       )}
 
                       {!item.is_read && (
                         <button
                           type="button"
-                          className="notif-secondary-btn"
+                          className="notif-icon-action"
                           onClick={() => handleMarkSingleRead(item)}
                           disabled={isBusy}
+                          title="Mark as read"
+                          aria-label={`Mark read: ${item.title}`}
                         >
-                          <CheckCheck size={14} aria-hidden="true" />
-                          <span>Mark as Read</span>
+                          <Check size={15} strokeWidth={1.75} aria-hidden="true" />
                         </button>
                       )}
 
                       <button
                         type="button"
-                        className="notif-delete-btn"
+                        className="notif-icon-action danger"
                         onClick={() => handleDelete(item)}
                         disabled={isBusy}
+                        title="Delete"
                         aria-label={`Delete notification: ${item.title}`}
                       >
-                        <Trash2 size={14} aria-hidden="true" />
-                        <span>Delete</span>
+                        <Trash2 size={15} strokeWidth={1.75} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
